@@ -83,19 +83,43 @@ jobs:
           ref: ${{ steps.release_tag.outputs.ref }}
           path: release-source
           persist-credentials: false
-      - name: download released artifact
+      - name: download and verify released artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          draft="$(gh release view "$RELEASE_REF" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
-          if [[ "$draft" != "false" ]]; then
-            echo "Marketplace retry requires a published GitHub Release."
-            exit 1
-          fi
+          state="$(gh release view "$RELEASE_REF" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'if .isDraft then "draft" elif any(.assets[]; .name == "signport-release-manifest.json") then "manifest" else "legacy" end')"
+          manifest_args=()
+          case "$state" in
+            draft)
+              echo "::error::Marketplace retry requires a published GitHub Release."
+              exit 1
+              ;;
+            manifest)
+              gh release download "$RELEASE_REF" --repo "$GITHUB_REPOSITORY" \
+                --pattern signport-release-manifest.json --dir "$RUNNER_TEMP"
+              manifest_args=(--manifest "$RUNNER_TEMP/signport-release-manifest.json")
+              ;;
+            legacy)
+              if [[ -f release-source/scripts/release-artifacts.py ]]; then
+                echo "::error::Release $RELEASE_REF is missing signport-release-manifest.json. Recover the original manifest before retrying."
+                exit 1
+              fi
+              echo "::warning::Legacy release has no manifest. Checking embedded SignPort loader and version metadata."
+              manifest_args=(--legacy)
+              ;;
+            *)
+              echo "::error::Could not determine the published release manifest status."
+              exit 1
+              ;;
+          esac
           mkdir -p "$ARTIFACT_DIRECTORY"
           gh release download "$RELEASE_REF" --repo "$GITHUB_REPOSITORY" \
             --pattern "$RELEASE_ASSET" --dir "$ARTIFACT_DIRECTORY"
           test -s "$JAR_PATH"
+          "${PYTHON:-python3}" scripts/release-artifacts.py verify --version "$RELEASE_VERSION" \
+            --commit "$(git -C release-source rev-parse HEAD)" --loader "$MOD_LOADER" \
+            --jar "$JAR_PATH" "${manifest_args[@]}"
       - name: retry curseforge upload
         if: ${{ inputs.marketplace == 'curseforge' }}
         id: curseforge

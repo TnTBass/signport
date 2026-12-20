@@ -1,5 +1,7 @@
 """Local, offline tests for release notes and publishing workflow contracts."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -9,10 +11,12 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "2.3.2+mc26.3"
 TAG = f"v{VERSION}"
+COMMIT = "a" * 40
 LOADERS = {"fabric": "build/libs", "neoforge": "neoforge/build/libs"}
 
 
@@ -81,6 +85,10 @@ class ReleaseNotesTests(unittest.TestCase):
             override.write_text("\ufeff- Explicit notes\n\n", encoding="utf-8")
             self.assertEqual(self.render(VERSION, *args, "--output", output).stdout, "")
             self.assertEqual(output.read_bytes(), b"- Explicit notes\n")
+            public_override = ("--root", root, "--override", override)
+            self.assertEqual(self.render(VERSION, *public_override).stdout, "- Explicit notes\n")
+            override.unlink()
+            self.assertEqual(self.render(VERSION, *public_override).stdout, expected)
 
     def test_missing_empty_and_invalid_versions_fail(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,6 +98,149 @@ class ReleaseNotesTests(unittest.TestCase):
                     result = self.render(version, "--root", directory, check=False)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, "")
+
+
+def write_jar(path, loader, version="2.3.2+build"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(path, "w") as jar:
+        if loader == "fabric":
+            jar.writestr("fabric.mod.json", json.dumps({"id": "signport", "version": version}))
+        else:
+            jar.writestr("META-INF/neoforge.mods.toml", f'[[mods]]\nmodId="signport"\nversion="{version}"\n')
+
+
+class ReleaseArtifactTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.jars = {
+            loader: self.root / directory / f"signport-{loader}-{VERSION}.jar"
+            for loader, directory in LOADERS.items()
+        }
+        for loader, jar in self.jars.items():
+            write_jar(jar, loader)
+        self.manifest = self.root / "signport-release-manifest.json"
+
+    def run_artifacts(self, mode, *args, commit=COMMIT):
+        return subprocess.run(
+            [sys.executable, ROOT / "scripts/release-artifacts.py", mode,
+             "--version", VERSION, "--commit", commit, *args],
+            capture_output=True, text=True, cwd=self.root,
+        )
+
+    def create_manifest(self):
+        result = self.run_artifacts("create", "--output", self.manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def verify(self, loader, *args, **kwargs):
+        return self.run_artifacts("verify", "--loader", loader, "--jar", self.jars[loader], *args, **kwargs)
+
+    def test_manifest_records_only_runtime_assets_and_checks_both_jars(self):
+        self.create_manifest()
+        self.assertEqual(json.loads(self.manifest.read_text()), {
+            "source_commit": COMMIT,
+            "sha256": {jar.name: hashlib.sha256(jar.read_bytes()).hexdigest() for jar in self.jars.values()},
+        })
+        for loader in LOADERS:
+            with self.subTest(loader=loader):
+                result = self.verify(loader, "--manifest", self.manifest)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_manifest_rejects_moved_tag_changed_jar_and_bad_manifest(self):
+        self.create_manifest()
+        result = self.verify("fabric", "--manifest", self.manifest, commit="b" * 40)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("source commit does not match", result.stderr)
+
+        with self.jars["fabric"].open("ab") as jar:
+            jar.write(b"modified")
+        result = self.verify("fabric", "--manifest", self.manifest)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 mismatch", result.stderr)
+
+        self.manifest.write_text("{malformed", encoding="utf-8")
+        result = self.verify("fabric", "--manifest", self.manifest)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Release artifact verification failed", result.stderr)
+
+    def test_legacy_checks_loader_and_public_mod_version(self):
+        for loader in LOADERS:
+            with self.subTest(loader=loader):
+                result = self.verify(loader, "--legacy")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                write_jar(self.jars[loader], loader, "2.3.1+other")
+                result = self.verify(loader, "--legacy")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("expected SignPort version", result.stderr)
+
+                other = "neoforge" if loader == "fabric" else "fabric"
+                write_jar(self.jars[loader], other)
+                result = self.verify(loader, "--legacy")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"unambiguous {loader} metadata", result.stderr)
+
+    @unittest.skipIf(os.name == "nt" and not shutil.which("bash"), "Git Bash is required on Windows")
+    def test_retry_workflow_routes_manifest_and_legacy_fixtures(self):
+        self.create_manifest()
+        runner = self.root / "runner"
+        runner.mkdir()
+        fixture = self.root / "fixture"
+        fixture.mkdir()
+        shutil.copyfile(self.manifest, fixture / self.manifest.name)
+        jar = self.jars["fabric"]
+        jar.rename(fixture / jar.name)
+        (self.root / "scripts").mkdir()
+        shutil.copyfile(ROOT / "scripts/release-artifacts.py", self.root / "scripts/release-artifacts.py")
+        tag_scripts = self.root / "release-source/scripts"
+        tag_scripts.mkdir(parents=True)
+        marker = tag_scripts / "release-artifacts.py"
+        retry = workflow_steps("retry-marketplace.yml")["download and verify released artifact"]
+        stub = """
+gh() {
+    [[ "$1" == release && "$3" == "$RELEASE_REF" && "$4" == --repo && "$5" == "$GITHUB_REPOSITORY" ]] || return 99
+    case "$2" in
+        view) printf '%s\n' "$FIXTURE_STATE" ;;
+        download)
+            [[ "$6" == --pattern && "$8" == --dir ]] || return 99
+            cp "fixture/$7" "$9/"
+            ;;
+        *) return 99 ;;
+    esac
+}
+git() {
+    [[ "$*" == "-C release-source rev-parse HEAD" ]] || return 99
+    printf '%s\n' "$FIXTURE_COMMIT"
+}
+"""
+        for state, has_tooling, commit, message, success in (
+            ("manifest", True, COMMIT, "manifest and embedded metadata", True),
+            ("manifest", True, "b" * 40, "source commit does not match", False),
+            ("legacy", True, COMMIT, "Recover the original manifest", False),
+            ("legacy", False, COMMIT, "embedded metadata (legacy release)", True),
+            ("draft", False, COMMIT, "requires a published GitHub Release", False),
+        ):
+            with self.subTest(state=state, has_tooling=has_tooling, commit=commit):
+                marker.unlink(missing_ok=True)
+                jar.unlink(missing_ok=True)
+                (runner / self.manifest.name).unlink(missing_ok=True)
+                if has_tooling:
+                    marker.touch()
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", stub + bash_step(retry)],
+                    cwd=self.root, capture_output=True, text=True,
+                    env={
+                        **os.environ, "PYTHON": sys.executable, "RUNNER_TEMP": str(runner),
+                        "GITHUB_REPOSITORY": "offline/signport", "RELEASE_REF": TAG,
+                        "RELEASE_VERSION": VERSION, "MOD_LOADER": "fabric", "RELEASE_ASSET": jar.name,
+                        "ARTIFACT_DIRECTORY": LOADERS["fabric"], "JAR_PATH": str(jar),
+                        "FIXTURE_STATE": state, "FIXTURE_COMMIT": commit,
+                    },
+                )
+                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
+                if state == "draft" or (state == "legacy" and has_tooling):
+                    self.assertFalse(jar.exists())
 
 
 class WorkflowTests(unittest.TestCase):
@@ -147,6 +298,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.workflow_sha }}", self.retry["checkout retry tooling"])
         self.assertIn("path: release-source", self.retry["checkout approved notes at release tag"])
 
+    @unittest.skipIf(os.name == "nt" and not shutil.which("bash"), "Git Bash is required on Windows")
+    def test_main_rejects_tag_without_release_tooling(self):
+        result, _, _ = self.run_step(
+            self.release["verify tagged version and preview notes"], RELEASE_REF=TAG,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("For a published tag, use retry marketplace release", result.stdout)
+
     def test_main_publishes_both_artifact_pairs_and_uses_rendered_public_notes(self):
         create = self.release["create github release"]
         verify = self.release["verify tagged version and preview notes"]
@@ -155,13 +314,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('gh release view "$RELEASE_REF"', self.release["require a new github release"])
         self.assertIn("mod_version", verify)
         self.assertIn('scripts/release-notes.py "$version" --output "$RUNNER_TEMP/signport-release-notes.md"', verify)
+        self.assertIn('scripts/release-artifacts.py create --version "$version"', self.release["verify release artifacts and create manifest"])
+        self.assertIn('--commit "$(git rev-parse HEAD)"', self.release["verify release artifacts and create manifest"])
+        self.assertIn('"$RUNNER_TEMP/signport-release-manifest.json"', create)
+        self.assertIn("Initial publication requires a tag containing the current release tooling", verify)
+        self.assertIn("For a published tag, use retry marketplace release", verify)
         self.assertIn('--verify-tag --title "$RELEASE_REF" --notes-file "$RUNNER_TEMP/signport-release-notes.md"', create)
         self.assertNotIn("--generate-notes", create)
         self.assertNotIn("--clobber", read(".github/workflows/release.yml"))
         for loader, directory in LOADERS.items():
             for suffix in ("", "-sources"):
                 artifact = f"{directory}/signport-{loader}-${{version}}{suffix}.jar"
-                self.assertIn(artifact, self.release["verify release artifacts"])
+                self.assertIn(artifact, self.release["verify release artifacts and create manifest"])
                 self.assertIn(artifact, create)
             for marketplace in ("curseforge", "modrinth"):
                 with self.subTest(loader=loader, marketplace=marketplace):
@@ -173,10 +337,10 @@ class WorkflowTests(unittest.TestCase):
                     self.assertIn(f'-Loader "{loader}"', step)
                     self.assertIn(f'-JarPath "{directory}/signport-{loader}-$version.jar"', step)
                     self.assertNotIn("-SourcesJarPath", step)
-            self.assertIn(
-                f"steps.curseforge_{loader}.outputs.curseforge_file_id",
-                self.release["report curseforge file ID"],
-            )
+            self.assertIn(f"id: curseforge_{loader}", self.release[f"publish {loader} curseforge release"])
+            label = "Fabric" if loader == "fabric" else "NeoForge"
+            output = "${{ steps.curseforge_" + loader + ".outputs.curseforge_file_id }}"
+            self.assertIn(f"{label} CurseForge file ID: {output}", self.release["report curseforge file ID"])
 
     @unittest.skipIf(os.name == "nt" and not shutil.which("bash"), "Git Bash is required on Windows")
     def test_retry_validates_inputs_and_selects_one_loader_asset(self):
@@ -211,9 +375,15 @@ class WorkflowTests(unittest.TestCase):
         retry = read(".github/workflows/retry-marketplace.yml")
         self.assertIn("workflow_dispatch:", retry)
         self.assertIn("contents: read", retry)
-        download = self.retry["download released artifact"]
-        self.assertIn("--json isDraft", download)
-        self.assertIn('[[ "$draft" != "false" ]]', download)
+        download = self.retry["download and verify released artifact"]
+        self.assertIn("--json isDraft,assets", download)
+        self.assertIn("Marketplace retry requires a published GitHub Release", download)
+        self.assertIn('manifest_args=(--manifest "$RUNNER_TEMP/signport-release-manifest.json")', download)
+        self.assertIn('manifest_args=(--legacy)', download)
+        self.assertIn('[[ -f release-source/scripts/release-artifacts.py ]]', download)
+        self.assertIn('scripts/release-artifacts.py verify --version "$RELEASE_VERSION"', download)
+        self.assertIn('--commit "$(git -C release-source rev-parse HEAD)"', download)
+        self.assertIn('--jar "$JAR_PATH" "${manifest_args[@]}"', download)
         self.assertIn('gh release download "$RELEASE_REF" --repo "$GITHUB_REPOSITORY"', download)
         self.assertIn('--pattern "$RELEASE_ASSET" --dir "$ARTIFACT_DIRECTORY"', download)
         self.assertIn('test -s "$JAR_PATH"', download)
@@ -233,14 +403,38 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("-SkipListingSync", self.retry["retry modrinth upload"])
         self.assertIn("steps.curseforge.outputs.curseforge_file_id", self.retry["report curseforge file ID"])
 
+    def test_release_sources_keep_loader_qualified_artifacts_and_real_slug(self):
+        for path in (
+            ".github/workflows/release.yml", ".github/workflows/retry-marketplace.yml",
+            "scripts/upload-modrinth.ps1", "scripts/upload-curseforge.ps1",
+        ):
+            with self.subTest(path=path):
+                text = read(path)
+                self.assertNotIn("modern-signport", text)
+                self.assertNotRegex(text, r"signport-\$\{?[Vv]ersion\b")
+
+    def test_powershell_reuses_renderer_and_ci_parses_uploaders(self):
+        helper = read("scripts/release-notes.ps1")
+        self.assertIn('Join-Path $PSScriptRoot "release-notes.py"', helper)
+        self.assertIn('"--loader", $Loader', helper)
+        self.assertIn('"--override", $Override', helper)
+        self.assertIn("$env:PYTHON", helper)
+        update = read("scripts/update-release-changelogs.ps1")
+        self.assertIn('Join-Path $PSScriptRoot "release-notes.ps1"', update)
+        self.assertIn("Read-ReleaseNotes -Version $Version -Root $root -Override $ChangelogPath", update)
+        self.assertIn("./scripts/test-publishing-powershell.ps1", read(".github/workflows/build.yml"))
+        parser = read("scripts/test-publishing-powershell.ps1")
+        self.assertIn("Parser]::ParseFile", parser)
+        for marketplace in ("modrinth", "curseforge"):
+            self.assertIn(f'"upload-{marketplace}.ps1"', parser)
+
     def test_upload_metadata_and_defaults(self):
         for marketplace in ("curseforge", "modrinth"):
             publisher = read(f"scripts/upload-{marketplace}.ps1")
             for loader, directory in LOADERS.items():
                 self.assertIn(f"{directory}/signport-{loader}-$Version.jar", publisher)
-            self.assertIn('Join-Path $PSScriptRoot "release-notes.py"', publisher)
-            self.assertIn('"--loader", $Loader, "--root", $NotesRoot', publisher)
-            self.assertIn('"--override", $ChangelogPath', publisher)
+            self.assertIn('Join-Path $PSScriptRoot "release-notes.ps1"', publisher)
+            self.assertIn('Read-ReleaseNotes -Version $Version -Root $NotesRoot -Loader $Loader -Override $ChangelogPath', publisher)
             self.assertIn("changelog = $changelog", publisher)
             self.assertNotIn('$SourcesJarPath = "build/', publisher)
             self.assertNotIn("build/libs/signport-$Version.jar", publisher)

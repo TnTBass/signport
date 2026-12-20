@@ -133,4 +133,4 @@ When installed client-side, SignPort also creates `config/signport-client.json` 
 
 ## Releases
 
-See the [release guide](docs/releases.md) for Linux builds, packaged verification on both loaders, the exact notes preview and approval process, and marketplace retries.
+See the [release guide](docs/release.md) for Linux builds, packaged verification on both loaders, the exact notes preview and approval process, and marketplace retries.

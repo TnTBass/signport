@@ -45,17 +45,8 @@ $curl = if ($IsWindows) { "curl.exe" } else { "curl" }
 if ([string]::IsNullOrWhiteSpace($NotesRoot)) {
     $NotesRoot = $root
 }
-$python = if ($IsWindows) { "python" } else { "python3" }
-$notesFile = Join-Path $uploadDir "release-notes.md"
-$notesArgs = @($Version, "--loader", $Loader, "--root", $NotesRoot, "--output", $notesFile)
-if (![string]::IsNullOrWhiteSpace($ChangelogPath)) {
-    $notesArgs += @("--override", $ChangelogPath)
-}
-& $python (Join-Path $PSScriptRoot "release-notes.py") @notesArgs
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not render $Loader release notes for $Version."
-}
-$changelog = Get-Content -Raw -LiteralPath $notesFile -Encoding UTF8
+. (Join-Path $PSScriptRoot "release-notes.ps1")
+$changelog = Read-ReleaseNotes -Version $Version -Root $NotesRoot -Loader $Loader -Override $ChangelogPath
 
 # Resolve the slug to a base62 project ID — the version creation endpoint
 # does not accept slugs containing characters outside base62 (e.g. '-').

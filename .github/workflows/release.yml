@@ -69,11 +69,17 @@ jobs:
           persist-credentials: false
       - name: verify tagged version and preview notes
         run: |
+          for file in scripts/release-artifacts.py scripts/release-notes.py scripts/release-notes.ps1; do
+            if [[ ! -f "$file" ]]; then
+              echo "::error::$RELEASE_REF is missing $file. Initial publication requires a tag containing the current release tooling. For a published tag, use retry marketplace release. Otherwise prepare a new release commit and tag with the tooling."
+              exit 1
+            fi
+          done
           version="${RELEASE_REF#v}"
           test "$(sed -n 's/^mod_version=//p' gradle.properties)" = "$version"
-          python3 scripts/release-notes.py "$version" --output "$RUNNER_TEMP/signport-release-notes.md"
-          python3 scripts/release-notes.py "$version" --loader fabric
-          python3 scripts/release-notes.py "$version" --loader neoforge
+          "${PYTHON:-python3}" scripts/release-notes.py "$version" --output "$RUNNER_TEMP/signport-release-notes.md"
+          "${PYTHON:-python3}" scripts/release-notes.py "$version" --loader fabric
+          "${PYTHON:-python3}" scripts/release-notes.py "$version" --loader neoforge
       - name: require a new github release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -95,13 +101,15 @@ jobs:
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build
-      - name: verify release artifacts
+      - name: verify release artifacts and create manifest
         run: |
           version="${RELEASE_REF#v}"
           test -f "build/libs/signport-fabric-${version}.jar"
           test -f "build/libs/signport-fabric-${version}-sources.jar"
           test -f "neoforge/build/libs/signport-neoforge-${version}.jar"
           test -f "neoforge/build/libs/signport-neoforge-${version}-sources.jar"
+          "${PYTHON:-python3}" scripts/release-artifacts.py create --version "$version" \
+            --commit "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/signport-release-manifest.json"
       - name: create github release
         id: github_release
         env:
@@ -113,6 +121,7 @@ jobs:
             "build/libs/signport-fabric-${version}-sources.jar" \
             "neoforge/build/libs/signport-neoforge-${version}.jar" \
             "neoforge/build/libs/signport-neoforge-${version}-sources.jar" \
+            "$RUNNER_TEMP/signport-release-manifest.json" \
             --verify-tag --title "$RELEASE_REF" --notes-file "$RUNNER_TEMP/signport-release-notes.md"
       - name: publish fabric modrinth release
         if: ${{ !cancelled() && steps.github_release.outcome == 'success' && env.PUBLISH_TARGET == 'all' }}

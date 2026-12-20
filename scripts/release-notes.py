@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def render_notes(root, version, loader=None, override=None):
-    if loader:
+    if override or loader:
         path = root / (override or f"changelogs/{version}/{loader}.md")
         if path.is_file():
             body = path.read_text(encoding="utf-8-sig").strip()
@@ -40,13 +40,11 @@ def main():
     parser.add_argument("version", help="Release version without the leading v")
     parser.add_argument("--loader", choices=["fabric", "neoforge"], help="Select marketplace notes")
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="Checkout containing the changelogs")
-    parser.add_argument("--override", help="Explicit marketplace notes path relative to the checkout")
+    parser.add_argument("--override", help="Explicit notes file, absolute or relative to --root")
     parser.add_argument("--output", type=Path, help="Write Markdown to this file instead of stdout")
     args = parser.parse_args()
     if not re.fullmatch(VERSION_PATTERN, args.version):
         parser.error("version must match <major>.<minor>.<patch>+mc<mc-version>")
-    if args.override and not args.loader:
-        parser.error("--override requires --loader")
 
     try:
         notes = render_notes(args.root, args.version, args.loader, args.override).encode("utf-8")

@@ -2,13 +2,15 @@
 
 ## Local Linux build
 
-Use JDK 25 and Python 3. Run from the repository root.
+Use JDK 25 and Python 3.11 or newer. Run from the repository root.
 
 ```bash
 export JAVA_HOME=/path/to/jdk-25
 export PATH="$JAVA_HOME/bin:$PATH"
 bash ./gradlew build
 ```
+
+The Gradle checks and PowerShell publishing scripts default to `python3` on Linux and macOS or `python` on Windows. Set `PYTHON` to a Python executable name or path if the default is unavailable, for example `export PYTHON=/path/to/python3.12`. Use just the executable path or name, without arguments.
 
 The build runs unit tests, the publishing source checks, the changelog gate, and the loader boundary and jar checks. The Gradle build and publishing source checks run without PowerShell. GitHub's Linux publishing jobs still use `pwsh` for the marketplace upload utilities.
 
@@ -34,18 +36,22 @@ Use the exact version from the candidate commit. Run all three commands and shar
 
 ```bash
 version=2.3.2+mc26.3
-python3 scripts/release-notes.py "$version"
-python3 scripts/release-notes.py "$version" --loader fabric
-python3 scripts/release-notes.py "$version" --loader neoforge
+"${PYTHON:-python3}" scripts/release-notes.py "$version"
+"${PYTHON:-python3}" scripts/release-notes.py "$version" --loader fabric
+"${PYTHON:-python3}" scripts/release-notes.py "$version" --loader neoforge
 ```
 
-The public output goes to GitHub. The loader-specific outputs go to Modrinth and CurseForge for their respective loaders. Standalone PowerShell uploads also support an explicit `-ChangelogPath` override. Preview that file with `--loader <loader> --override <path>` if it will be used. Wait for Tyler's approval of the exact notes and verification results before pushing the release preparation or tag or running a manual publish.
+The public output goes to GitHub. The loader-specific outputs go to Modrinth and CurseForge for their respective loaders.
+
+`--root` selects the changelog checkout and defaults to the repository containing the renderer. Relative roots are resolved from your working directory. An absolute `--override` selects that file directly, and a relative override is resolved under `--root`. An explicit override takes precedence over the loader file. If the explicit file is missing or blank, the renderer falls back to the public section.
+
+The standalone upload scripts and [update release changelogs utility](../.github/workflows/update-release-changelogs.yml) accept `-ChangelogPath`. The update utility defaults to public notes, so give it the loader-specific file explicitly when updating a loader's notes. Preview its Markdown with `--override <path>`. Wait for Tyler's approval of the exact notes and verification results before pushing the release preparation or tag or running a manual publish.
 
 ## Publish the verified commit
 
-After approval, push the approved release commit and a matching `v<version>` tag pointing at that commit. Tag pushes run the [initial release workflow](../.github/workflows/release.yml). It builds from the exact tag with JDK 25, attaches the Fabric and NeoForge mod and sources jars to GitHub, and publishes the mod jar for each loader to Modrinth and CurseForge.
+After approval, push the approved release commit and a matching `v<version>` tag pointing at that commit. Tag pushes run the [initial release workflow](../.github/workflows/release.yml). It builds from the exact tag with JDK 25, attaches the Fabric and NeoForge mod and sources jars to GitHub with `signport-release-manifest.json`, and publishes the mod jar for each loader to Modrinth and CurseForge.
 
-For explicitly approved manual initial publication of an existing tag, set `release_ref` to its full tag name and confirm `approved` in the same workflow. `publish_target` selects both loaders (`all`) or NeoForge only. The workflow verifies the tag version against `gradle.properties` and requires a new GitHub Release.
+For explicitly approved manual initial publication of an existing tag, set `release_ref` to its full tag name and confirm `approved` in the same workflow. `publish_target` selects both loaders (`all`) or NeoForge only. The workflow verifies the tag version against `gradle.properties` and requires a new GitHub Release. The tag must contain the current release tooling. If the workflow reports missing tooling, prepare and verify a new release commit with the tooling before tagging it. For an older tag with an existing GitHub Release, use the marketplace retry workflow.
 
 | Secret | Purpose |
 | --- | --- |
@@ -55,8 +61,12 @@ For explicitly approved manual initial publication of an existing tag, set `rele
 
 ## Check destinations and retry failures
 
-- On GitHub, verify the tag and approved public notes, and check both loaders' mod and sources jars.
+- On GitHub, verify the tag and approved public notes, and check both loaders' mod and sources jars. The manifest records the source commit and the SHA-256 of each runtime jar. Compare the commit with the tag and the hashes with the downloaded jars.
 - On Modrinth, verify the Fabric and NeoForge versions, mod jars, Minecraft and loader metadata, and approved notes.
 - On CurseForge, verify the Fabric and NeoForge file IDs, mod jars, Minecraft and loader metadata, Client/Server environments, and approved notes. Allow for marketplace processing and confirm whether the file already exists before retrying.
 
-For a failed marketplace upload, obtain approval and run [retry marketplace release](../.github/workflows/retry-marketplace.yml) with the GitHub Release tag, the affected loader, and the failed marketplace. It downloads the exact mod jar from that GitHub Release and renders notes from the tagged checkout. It uploads just the requested loader to the selected marketplace without rebuilding. Check that destination again after the retry. If GitHub has a draft or a missing asset, inspect the initial workflow run and recover using the original jar if available before using marketplace retry.
+For a failed marketplace upload, obtain approval and run [retry marketplace release](../.github/workflows/retry-marketplace.yml) with the GitHub Release tag, the affected loader, and the failed marketplace. It downloads the exact mod jar from that GitHub Release and renders notes from the tagged checkout.
+
+For releases with a manifest, it checks the selected jar's SHA-256, compares the manifest's source commit with the tag's checked-out commit, and checks the embedded mod metadata. If a tag contains the manifest tooling but its release asset is missing, recover the original manifest before retrying. For older releases that predate the manifest, the retry warns and checks the jar's loader descriptor, SignPort mod ID, and public mod version. Those checks cannot establish the original hash or source commit for a legacy jar.
+
+The retry uploads just the requested loader to the selected marketplace without rebuilding. Check that destination again after the retry. If GitHub has a draft or a missing asset, inspect the initial workflow run and recover using the original jar if available before using marketplace retry.
