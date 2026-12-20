@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,9 +35,7 @@ class ClientLoadSafetyTest {
     void mixinMetadataLoadsExactlyTheExpectedClientMixins() throws IOException {
         String metadata = Files.readString(Path.of("src/fabric/resources/signport.mixins.json"));
 
-        Set<String> expected = new LinkedHashSet<>(Arrays.asList(
-                "AbstractSignEditScreenMixin",
-                "ScreenAccessor"));
+        Set<String> expected = Set.of("AbstractSignEditScreenMixin");
         assertEquals(expected, parseStringArray(metadata, "client"),
                 "Client mixin allow-list drift; update this test only when intentionally changing the loaded client mixin set.");
     }
@@ -73,18 +70,18 @@ class ClientLoadSafetyTest {
     }
 
     @Test
-    void metadataTargetsMinecraft26Point3WithMinimumVersions() throws IOException {
+    void metadataTargetsMinecraft26Point4Point1WithMinimumVersions() throws IOException {
         String properties = Files.readString(Path.of("gradle.properties"));
         String buildGradle = Files.readString(Path.of("build.gradle"));
         String neoForgeBuildGradle = Files.readString(Path.of("neoforge/build.gradle"));
         String fabricMetadata = Files.readString(Path.of("src/fabric/resources/fabric.mod.json"));
         String neoForgeMetadata = Files.readString(Path.of("src/neoforge/resources/META-INF/neoforge.mods.toml"));
 
-        assertTrue(properties.contains("minecraft_version=26.3"));
-        assertTrue(properties.contains("loader_version=0.19.5"));
-        assertTrue(properties.contains("mod_version=2.3.2+mc26.3"));
-        assertTrue(properties.contains("fabric_version=0.161.0+26.3"));
-        assertTrue(properties.contains("neoforge_version=26.3.0.8-beta"));
+        assertTrue(properties.contains("minecraft_version=26.4.1"));
+        assertTrue(properties.contains("loader_version=0.20.0"));
+        assertTrue(properties.contains("mod_version=2.3.3+mc26.4.1"));
+        assertTrue(properties.contains("fabric_version=0.169.5+26.4.1"));
+        assertTrue(properties.contains("neoforge_version=26.4.1.0-beta"));
         assertTrue(buildGradle.contains("publicModVersion"));
         assertTrue(buildGradle.contains("project.version.toString().split(\"\\\\+\")[0]"));
         assertTrue(buildGradle.contains("displayVersionProvider"));
@@ -94,11 +91,12 @@ class ClientLoadSafetyTest {
         assertFalse(fabricMetadata.contains("\"version\": \"${version}\""));
         assertTrue(neoForgeMetadata.contains("version=\"${displayVersion}\""));
         assertFalse(neoForgeMetadata.contains("version=\"${version}\""));
-        assertTrue(fabricMetadata.contains("\"fabricloader\": \">=0.19.5\""));
-        assertTrue(fabricMetadata.contains("\"minecraft\": \">=26.3\""));
-        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.3.0.8-beta,)\""));
-        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.3,)\""));
-        assertFalse(neoForgeMetadata.contains("versionRange=\"[26.3]\""));
+        assertTrue(fabricMetadata.contains("\"fabricloader\": \">=0.20.0\""));
+        assertTrue(fabricMetadata.contains("\"minecraft\": \">=26.4.1\""));
+        assertTrue(fabricMetadata.contains("\"fabric-api\": \">=0.169.5\""));
+        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.4.1.0-beta,)\""));
+        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.4.1,)\""));
+        assertFalse(neoForgeMetadata.contains("versionRange=\"[26.4.1]\""));
     }
 
     @Test
@@ -161,19 +159,18 @@ class ClientLoadSafetyTest {
         assertTrue(signEditorMixin.contains("TEMPLATE_HEIGHT = 224"));
         assertTrue(signEditorMixin.contains("signportTemplateTop + 78"));
         assertTrue(signEditorMixin.contains("signportTemplateTop + 126"));
-        assertTrue(signEditorMixin.contains("signportHandleTemplateChar"));
-        assertTrue(signEditorMixin.contains("signportTemplateTargetField.charTyped(event)"));
-        assertTrue(signEditorMixin.contains("signportTemplateLabelField.charTyped(event)"));
+        assertTrue(signEditorMixin.contains("getFocused() != signportSignLines[2]"));
+        assertTrue(signEditorMixin.contains("signportSignLines[i].setValue(templateLines.get(i))"));
         assertTrue(signEditorMixin.contains("signportTemplateTargetField.keyPressed(event)"));
         assertTrue(signEditorMixin.contains("signportTemplateLabelField.keyPressed(event)"));
         assertTrue(signEditorMixin.contains("focusTemplateField(signportTemplateLabelField)"));
         assertTrue(signEditorMixin.contains("event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER"));
         assertTrue(signEditorMixin.contains("renderTemplateControls"));
         assertTrue(signEditorMixin.contains("signportTemplateTargetField.extractRenderState"));
-        assertTrue(signEditorMixin.indexOf("renderTemplateControls(graphics, mouseX, mouseY)")
+        assertTrue(signEditorMixin.indexOf("renderTemplateControls(graphics)")
                 > signEditorMixin.indexOf("graphics.fill(signportTemplateLeft, signportTemplateTop"));
         assertTrue(signEditorMixin.indexOf("renderTemplateExample(graphics)")
-                > signEditorMixin.indexOf("renderTemplateControls(graphics, mouseX, mouseY)"));
+                > signEditorMixin.indexOf("renderTemplateControls(graphics)"));
         assertTrue(signEditorMixin.contains("renderTemplateSignPreview"));
         assertTrue(signEditorMixin.contains("\"Home\""));
         assertTrue(signEditorMixin.contains("\"[signport]\""));

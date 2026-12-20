@@ -1,17 +1,18 @@
 package tech.endorsed.signport.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ClickEvent;
@@ -70,21 +71,17 @@ public class AnchorCommand {
     }
 
     /** Suggests anchor names in the player's current dimension. */
-    private static final SuggestionProvider<CommandSourceStack> ANCHOR_NAME_SUGGESTIONS = (context, builder) -> {
-        var source = context.getSource();
-        var server = source.getServer();
-        var dim = source.getLevel().dimension();
+    private static final SuggestionProvider<CommandSourceStack> ANCHOR_NAME_SUGGESTIONS = SuggestionProviders.serverOnly((server, context, builder) -> {
+        var dim = context.getSource().level().dimension();
         List<String> names = AnchorState.peekServerState(server)
                 .map(s -> s.getAnchorsForDimension(dim).stream().map(a -> a.name).toList())
                 .orElse(List.of());
-        return SharedSuggestionProvider.suggest(names, builder);
-    };
+        return SuggestionContext.suggest(names, builder);
+    });
 
     /** Suggests existing group names in the player's current dimension, plus '-' to clear a group. */
-    private static final SuggestionProvider<CommandSourceStack> GROUP_SUGGESTIONS = (context, builder) -> {
-        var source = context.getSource();
-        var server = source.getServer();
-        var dim = source.getLevel().dimension();
+    private static final SuggestionProvider<CommandSourceStack> GROUP_SUGGESTIONS = SuggestionProviders.serverOnly((server, context, builder) -> {
+        var dim = context.getSource().level().dimension();
         List<String> groups = AnchorState.peekServerState(server)
                 .map(s -> {
                     var suggestions = new java.util.ArrayList<>(s.getGroupsForDimension(dim));
@@ -92,107 +89,107 @@ public class AnchorCommand {
                     return List.copyOf(suggestions);
                 })
                 .orElse(List.of(AnchorCreation.CLEAR_GROUP_SENTINEL));
-        return SharedSuggestionProvider.suggest(groups, builder);
-    };
+        return SuggestionContext.suggest(groups, builder);
+    });
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralCommandNode<CommandSourceStack> literalCommandNode = dispatcher.register(
                 literal("signport")
                         .then(literal("tp")
-                            .then(Commands.argument("name", StringArgumentType.string())
+                            .then(Commands.argument("name", StringArgument.string())
                                 .suggests(ANCHOR_NAME_SUGGESTIONS)
-                                .executes(context -> teleportAnchor(context.getSource(), StringArgumentType.getString(context, "name")))
+                                .executes(context -> teleportAnchor(context.getSource(), StringArgument.getString(context, "name")))
                                 .then(Commands.argument("dimension", IdentifierArgument.id())
                                         .executes(context -> teleportAnchor(
                                                 context.getSource(),
-                                                StringArgumentType.getString(context, "name"),
+                                                StringArgument.getString(context, "name"),
                                                 IdentifierArgument.getId(context, "dimension"))))))
                         .then(literal("anchor")
                                 .then(literal("list")
-                                        .requires(SignPortPermissions::canListAnchors)
+                                        .requires(SignPortPermissions.requireAnchorPermission(SignPortPermissions.ANCHOR_LIST))
                                         .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", 1, AnchorSort.NAME))
                                         .then(sortLiteral("--sort=name", AnchorSort.NAME, "", 1))
                                         .then(sortLiteral("--sort=distance", AnchorSort.DISTANCE, "", 1))
                                         .then(sortLiteral("--sort=recent", AnchorSort.RECENT, "", 1))
                                         // /sp anchor list <page> — numeric arg is treated as page
-                                        .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("page", IntegerArgument.integer(1))
                                                 .executes(context -> AnchorCommand.listAnchors(
-                                                        context.getSource(), "", IntegerArgumentType.getInteger(context, "page"), AnchorSort.NAME))
+                                                        context.getSource(), "", IntegerArgument.getInteger(context, "page"), AnchorSort.NAME))
                                                 .then(literal("--sort=name")
-                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", IntegerArgumentType.getInteger(context, "page"), AnchorSort.NAME)))
+                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", IntegerArgument.getInteger(context, "page"), AnchorSort.NAME)))
                                                 .then(literal("--sort=distance")
-                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", IntegerArgumentType.getInteger(context, "page"), AnchorSort.DISTANCE)))
+                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", IntegerArgument.getInteger(context, "page"), AnchorSort.DISTANCE)))
                                                 .then(literal("--sort=recent")
-                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", IntegerArgumentType.getInteger(context, "page"), AnchorSort.RECENT))))
+                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), "", IntegerArgument.getInteger(context, "page"), AnchorSort.RECENT))))
                                         // /sp anchor list <filter> [page] — non-numeric arg is treated as substring filter
-                                        .then(Commands.argument("filter", StringArgumentType.word())
+                                        .then(Commands.argument("filter", StringArgument.word())
                                                 .executes(context -> AnchorCommand.listAnchors(
-                                                        context.getSource(), StringArgumentType.getString(context, "filter"), 1, AnchorSort.NAME))
+                                                        context.getSource(), StringArgument.getString(context, "filter"), 1, AnchorSort.NAME))
                                                 .then(literal("--sort=name")
-                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgumentType.getString(context, "filter"), 1, AnchorSort.NAME)))
+                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgument.getString(context, "filter"), 1, AnchorSort.NAME)))
                                                 .then(literal("--sort=distance")
-                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgumentType.getString(context, "filter"), 1, AnchorSort.DISTANCE)))
+                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgument.getString(context, "filter"), 1, AnchorSort.DISTANCE)))
                                                 .then(literal("--sort=recent")
-                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgumentType.getString(context, "filter"), 1, AnchorSort.RECENT)))
-                                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                                        .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgument.getString(context, "filter"), 1, AnchorSort.RECENT)))
+                                                .then(Commands.argument("page", IntegerArgument.integer(1))
                                                         .executes(context -> AnchorCommand.listAnchors(
                                                                 context.getSource(),
-                                                                StringArgumentType.getString(context, "filter"),
-                                                                IntegerArgumentType.getInteger(context, "page"), AnchorSort.NAME))
+                                                                StringArgument.getString(context, "filter"),
+                                                                IntegerArgument.getInteger(context, "page"), AnchorSort.NAME))
                                                         .then(literal("--sort=name")
-                                                                .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgumentType.getString(context, "filter"), IntegerArgumentType.getInteger(context, "page"), AnchorSort.NAME)))
+                                                                .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgument.getString(context, "filter"), IntegerArgument.getInteger(context, "page"), AnchorSort.NAME)))
                                                         .then(literal("--sort=distance")
-                                                                .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgumentType.getString(context, "filter"), IntegerArgumentType.getInteger(context, "page"), AnchorSort.DISTANCE)))
+                                                                .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgument.getString(context, "filter"), IntegerArgument.getInteger(context, "page"), AnchorSort.DISTANCE)))
                                                         .then(literal("--sort=recent")
-                                                                .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgumentType.getString(context, "filter"), IntegerArgumentType.getInteger(context, "page"), AnchorSort.RECENT))))))
+                                                                .executes(context -> AnchorCommand.listAnchors(context.getSource(), StringArgument.getString(context, "filter"), IntegerArgument.getInteger(context, "page"), AnchorSort.RECENT))))))
                                 .then(literal("near")
-                                        .requires(SignPortPermissions::canListAnchors)
+                                        .requires(SignPortPermissions.requireAnchorPermission(SignPortPermissions.ANCHOR_LIST))
                                         .executes(context -> AnchorCommand.nearAnchors(
                                                 context.getSource(), SignPortConfig.get().defaultNearRadius(), 1))
-                                        .then(Commands.argument("radius", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("radius", IntegerArgument.integer(1))
                                                 .executes(context -> AnchorCommand.nearAnchors(
-                                                        context.getSource(), IntegerArgumentType.getInteger(context, "radius"), 1))
-                                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                                        context.getSource(), IntegerArgument.getInteger(context, "radius"), 1))
+                                                .then(Commands.argument("page", IntegerArgument.integer(1))
                                                         .executes(context -> AnchorCommand.nearAnchors(
                                                                 context.getSource(),
-                                                                IntegerArgumentType.getInteger(context, "radius"),
-                                                                IntegerArgumentType.getInteger(context, "page"))))))
+                                                                IntegerArgument.getInteger(context, "radius"),
+                                                                IntegerArgument.getInteger(context, "page"))))))
                                 .then(literal("delete")
-                                        .requires(SignPortPermissions::canDeleteAnchor)
-                                        .then(Commands.argument("name", StringArgumentType.word())
+                                        .requires(SignPortPermissions.requireAnchorPermission(SignPortPermissions.ANCHOR_DELETE))
+                                        .then(Commands.argument("name", StringArgument.word())
                                                 .suggests(ANCHOR_NAME_SUGGESTIONS)
-                                                .executes(context -> AnchorCommand.deleteAnchor(context.getSource(), StringArgumentType.getString(context, "name")))))
+                                                .executes(context -> AnchorCommand.deleteAnchor(context.getSource(), StringArgument.getString(context, "name")))))
                                 .then(literal("create")
-                                        .requires(SignPortPermissions::canCreateAnchor)
-                                        .then(Commands.argument("name", StringArgumentType.word())
+                                        .requires(SignPortPermissions.requireAnchorPermission(SignPortPermissions.ANCHOR_CREATE))
+                                        .then(Commands.argument("name", StringArgument.word())
                                                 .executes(context -> AnchorCommand.createAnchor(
                                                         context.getSource(),
-                                                        StringArgumentType.getString(context, "name"),
+                                                        StringArgument.getString(context, "name"),
                                                         null,
                                                         ""))
-                                                .then(Commands.argument("group", StringArgumentType.word())
+                                                .then(Commands.argument("group", StringArgument.word())
                                                         .suggests(GROUP_SUGGESTIONS)
                                                         .executes(context -> AnchorCommand.createAnchor(
                                                                 context.getSource(),
-                                                                StringArgumentType.getString(context, "name"),
+                                                                StringArgument.getString(context, "name"),
                                                                 null,
-                                                                StringArgumentType.getString(context, "group"))))
+                                                                StringArgument.getString(context, "group"))))
                                                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                                         .executes(context -> AnchorCommand.createAnchor(
                                                                 context.getSource(),
-                                                                StringArgumentType.getString(context, "name"),
+                                                                StringArgument.getString(context, "name"),
                                                                 BlockPosArgument.getLoadedBlockPos(context, "pos"),
                                                                 "")))))
                                 .then(literal("setgroup")
-                                        .requires(SignPortPermissions::canCreateAnchor)
-                                        .then(Commands.argument("name", StringArgumentType.word())
+                                        .requires(SignPortPermissions.requireAnchorPermission(SignPortPermissions.ANCHOR_CREATE))
+                                        .then(Commands.argument("name", StringArgument.word())
                                                 .suggests(ANCHOR_NAME_SUGGESTIONS)
-                                                .then(Commands.argument("group", StringArgumentType.string())
+                                                .then(Commands.argument("group", StringArgument.string())
                                                         .suggests(GROUP_SUGGESTIONS)
                                                         .executes(context -> AnchorCommand.setGroup(
                                                                 context.getSource(),
-                                                                StringArgumentType.getString(context, "name"),
-                                                                StringArgumentType.getString(context, "group"))))))));
+                                                                StringArgument.getString(context, "name"),
+                                                                StringArgument.getString(context, "group"))))))));
 
         dispatcher.register(literal("sp")
                 .redirect(literalCommandNode));

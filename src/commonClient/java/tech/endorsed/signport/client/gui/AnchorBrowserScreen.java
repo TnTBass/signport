@@ -51,6 +51,8 @@ public final class AnchorBrowserScreen extends Screen {
     private List<TabHit> tabHits = List.of();
     private int scrollOffset = 0;
     private Button createButton;
+    private Button doneButton;
+    private CycleButton<SortMode> sortButton;
     private Button createSubmitButton;
     private Button createCancelButton;
     private EditBox createNameField;
@@ -87,7 +89,7 @@ public final class AnchorBrowserScreen extends Screen {
         this.searchBox.setResponder(ignored -> rebuildRows());
         this.addRenderableWidget(searchBox);
 
-        CycleButton<SortMode> sortButton = CycleButton.builder(SortMode::label, sortMode)
+        sortButton = CycleButton.builder(SortMode::label, sortMode)
                 .withValues(SortMode.values())
                 .create(left + PANEL_WIDTH - 104, top + 36, 104, 18, Component.literal("Sort"), (button, value) -> {
                     sortMode = value;
@@ -97,7 +99,7 @@ public final class AnchorBrowserScreen extends Screen {
         this.createButton = this.addRenderableWidget(Button.builder(Component.literal("+ Create"), button -> openCreateDialog())
                 .bounds(left + PANEL_WIDTH - 184, top + 36, 76, 20)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose())
+        this.doneButton = this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose())
                 .bounds(left + PANEL_WIDTH - 60, top + 6, 60, 20)
                 .build());
         this.createNameField = this.addRenderableWidget(new EditBox(this.font, left + 150, top + 92, 150, 18, Component.literal("Anchor name")));
@@ -121,13 +123,30 @@ public final class AnchorBrowserScreen extends Screen {
     }
 
     @Override
+    protected void repositionElements() {
+        int left = left();
+        int top = top();
+        searchBox.setPosition(left, top + 36);
+        sortButton.setPosition(left + PANEL_WIDTH - 104, top + 36);
+        createButton.setPosition(left + PANEL_WIDTH - 184, top + 36);
+        doneButton.setPosition(left + PANEL_WIDTH - 60, top + 6);
+        createNameField.setPosition(left + 150, top + 92);
+        createGroupField.setPosition(left + 150, top + 120);
+        createSubmitButton.setPosition(left + 162, top + 192);
+        createCancelButton.setPosition(left + 234, top + 192);
+        rebuildRows();
+    }
+
+    @Override
     public void tick() {
         rebuildRows();
         if (createDialogOpen) updateCreateValidation();
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
         int left = left();
         int top = top();
         graphics.fill(left - 12, top - 8, left + PANEL_WIDTH + 12, top + panelHeight(), 0xCC101010);
@@ -177,13 +196,13 @@ public final class AnchorBrowserScreen extends Screen {
                         mouseY);
             }
         }
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
         if (createDialogOpen) {
-            renderCreateDialog(graphics, mouseX, mouseY);
+            renderCreateDialog(graphics);
         }
     }
 
-    private void renderCreateDialog(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    private void renderCreateDialog(GuiGraphicsExtractor graphics) {
         int left = left() + 58;
         int top = top() + 64;
         int width = 264;
@@ -195,14 +214,14 @@ public final class AnchorBrowserScreen extends Screen {
         graphics.text(this.font, "Group", left + 10, top + 60, 0xFFAAAAAA);
         graphics.text(this.font, liveLocationLabel(), left + 10, top + 84, 0xFFAAAAAA);
         graphics.text(this.font, createStatusMessage, left + 10, top + 108, createValidation.color);
-        createNameField.extractRenderState(graphics, mouseX, mouseY, 0);
-        createGroupField.extractRenderState(graphics, mouseX, mouseY, 0);
-        createSubmitButton.extractRenderState(graphics, mouseX, mouseY, 0);
-        createCancelButton.extractRenderState(graphics, mouseX, mouseY, 0);
-        renderCreateGroupSuggestions(graphics, mouseX, mouseY);
+        createNameField.extractRenderState(graphics);
+        createGroupField.extractRenderState(graphics);
+        createSubmitButton.extractRenderState(graphics);
+        createCancelButton.extractRenderState(graphics);
+        renderCreateGroupSuggestions(graphics);
     }
 
-    private void renderCreateGroupSuggestions(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    private void renderCreateGroupSuggestions(GuiGraphicsExtractor graphics) {
         if (createGroupSuggestions.isEmpty() || createGroupField == null || !createGroupField.isFocused()) return;
         int x = createGroupField.getX();
         int y = createGroupField.getY() + createGroupField.getHeight() + 2;
@@ -532,17 +551,17 @@ public final class AnchorBrowserScreen extends Screen {
 
     private void updateCreateWidgetVisibility() {
         if (createButton != null) {
-            createButton.visible = canCreateAnchor();
+            createButton.setVisible(canCreateAnchor());
             createButton.active = canCreateAnchor() && !createDialogOpen;
         }
         if (createNameField == null) return;
-        createNameField.visible = createDialogOpen;
+        createNameField.setVisible(createDialogOpen);
         createNameField.active = createDialogOpen && !createPending;
-        createGroupField.visible = createDialogOpen;
+        createGroupField.setVisible(createDialogOpen);
         createGroupField.active = createDialogOpen && !createPending;
-        createSubmitButton.visible = createDialogOpen;
+        createSubmitButton.setVisible(createDialogOpen);
         createSubmitButton.active = createDialogOpen && !createPending && createValidation != ValidationState.RED;
-        createCancelButton.visible = createDialogOpen;
+        createCancelButton.setVisible(createDialogOpen);
         createCancelButton.active = createDialogOpen;
     }
 

@@ -57,7 +57,8 @@ class NeoForgeSignEventsTest {
         assertTrue(mixins.contains("\"SignBlockEntityMixin\""));
         assertTrue(mixins.contains("\"client\""));
         assertTrue(mixins.contains("\"AbstractSignEditScreenMixin\""));
-        assertTrue(mixins.contains("\"ScreenAccessor\""));
+        assertTrue(mixins.contains("\"neoforge.CommandBoxMixin\""));
+        assertTrue(mixins.contains("\"neoforge.ParseContextMixin\""));
         assertTrue(mixins.contains("\"compatibilityLevel\": \"" + compatibilityLevel(fabricMixins) + "\""));
     }
 

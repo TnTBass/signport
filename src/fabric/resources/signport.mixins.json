@@ -7,8 +7,7 @@
 		"ServerPlayerInteractionManagerMixin"
 	],
 	"client": [
-		"AbstractSignEditScreenMixin",
-		"ScreenAccessor"
+		"AbstractSignEditScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -2,7 +2,7 @@
 
 A Fabric and NeoForge sign portal mod for quick travel between named anchors.
 
-SignPort 2.3.2 targets Minecraft Java Edition 26.3 and Java 25. Use the jar for your loader: Fabric (with Fabric API for 26.3) or NeoForge. Minecraft 26.2 requires the previous SignPort release.
+SignPort 2.3.3 targets Minecraft Java Edition 26.4.1 and Java 25. Use the Fabric jar with Fabric Loader 0.20.0 or later and Fabric API 0.169.5+26.4.1 or later for your Minecraft version. Use the NeoForge jar with NeoForge 26.4.1.0-beta or later for your Minecraft version. For Minecraft 26.3, use SignPort 2.3.2.
 
 Original project by [approved](https://github.com/approved).
 

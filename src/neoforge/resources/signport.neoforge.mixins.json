@@ -4,11 +4,12 @@
 	"package": "tech.endorsed.signport.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"mixins": [
-		"SignBlockEntityMixin"
+		"SignBlockEntityMixin",
+		"neoforge.CommandBoxMixin",
+		"neoforge.ParseContextMixin"
 	],
 	"client": [
-		"AbstractSignEditScreenMixin",
-		"ScreenAccessor"
+		"AbstractSignEditScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

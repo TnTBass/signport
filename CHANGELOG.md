@@ -6,7 +6,7 @@ This project uses SemVer-style mod versions. Release entries should include the 
 
 ## Unreleased
 
-- Removed the upper Minecraft version limit on Fabric and NeoForge and the matching NeoForge loader version limit. The minimum Minecraft version is 26.3.
+- Ported SignPort to Minecraft 26.4.1 on Fabric and NeoForge, including commands, the anchor browser, settings, and sign editor tools. Loader metadata uses minimum versions with open upper ranges.
 
 ## 2.3.2+mc26.3 - 2026-09-21
 

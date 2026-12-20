@@ -3,8 +3,6 @@ package tech.endorsed.signport.client.config;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
-import net.minecraft.client.gui.components.Renderable;
-import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import tech.endorsed.signport.client.ScreenNavigation;
@@ -16,6 +14,7 @@ import java.util.List;
 
 public final class SignPortConfigScreen extends Screen {
     private final Screen parent;
+    private SignPortConfigScreenLayout layout;
     private boolean hudHintEnabled;
     private boolean browserKeybindEnabled;
     private boolean signEditorAutocompleteEnabled;
@@ -33,12 +32,9 @@ public final class SignPortConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        SignPortConfigScreenLayout layout = SignPortConfigScreenLayout.create(this.width, this.height);
+        layout = SignPortConfigScreenLayout.create(this.width, this.height);
         int left = layout.left();
         int rowHeight = layout.rowHeight();
-
-        addRenderableOnly(new StringWidget(left, layout.titleY(), layout.titleWidth(), rowHeight, Component.literal("SignPort"), this.font));
-        addRenderableOnly(new StatusDot(layout));
 
         addRenderableWidget(Checkbox.builder(Component.literal("HUD lookup hint"), this.font)
                 .pos(left, layout.hudHintY())
@@ -70,6 +66,11 @@ public final class SignPortConfigScreen extends Screen {
     }
 
     @Override
+    protected void repositionElements() {
+        rebuildWidgets();
+    }
+
+    @Override
     public void onClose() {
         if (this.minecraft != null) {
             ScreenNavigation.show(parent);
@@ -91,29 +92,22 @@ public final class SignPortConfigScreen extends Screen {
                 .toList();
     }
 
-    private final class StatusDot implements Renderable {
-        private final int x;
-        private final int y;
-        private final int size;
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        super.extractRenderState(graphics);
+        graphics.centeredText(font, title, layout.left() + layout.titleWidth() / 2,
+                layout.titleY() + (layout.rowHeight() - font.lineHeight) / 2, 0xFFFFFFFF);
 
-        private StatusDot(SignPortConfigScreenLayout layout) {
-            this.x = layout.statusX();
-            this.y = layout.statusY();
-            this.size = layout.statusWidth();
-        }
-
-        @Override
-        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-            ModStatusDisplay display = SignPortStatus.clientState().display();
-            graphics.fill(x, y, x + size, y + size, SignPortStatusDisplay.STATUS_SQUARE_BORDER_COLOR);
-            graphics.fill(x + 1, y + 1, x + size - 1, y + size - 1, SignPortStatusDisplay.toneColor(display.tone()));
-            if (isHovered(mouseX, mouseY)) {
-                graphics.setComponentTooltipForNextFrame(font, tooltipLines(display), mouseX, mouseY);
-            }
-        }
-
-        private boolean isHovered(int mouseX, int mouseY) {
-            return mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
+        int x = layout.statusX();
+        int y = layout.statusY();
+        int size = layout.statusWidth();
+        ModStatusDisplay display = SignPortStatus.clientState().display();
+        graphics.fill(x, y, x + size, y + size, SignPortStatusDisplay.STATUS_SQUARE_BORDER_COLOR);
+        graphics.fill(x + 1, y + 1, x + size - 1, y + size - 1, SignPortStatusDisplay.toneColor(display.tone()));
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        if (mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size) {
+            graphics.setComponentTooltipForNextFrame(font, tooltipLines(display), mouseX, mouseY);
         }
     }
 }

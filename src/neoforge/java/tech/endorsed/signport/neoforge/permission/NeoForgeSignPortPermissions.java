@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public final class NeoForgeSignPortPermissions implements SignPortPermissions.Provider {
     private static final Map<String, PermissionNode<Boolean>> NODES_BY_NAME = createNodesByName();
@@ -43,6 +44,11 @@ public final class NeoForgeSignPortPermissions implements SignPortPermissions.Pr
             return check(player, node, fallback);
         }
         return SignPortPermissions.Provider.VANILLA.check(source, node, fallback);
+    }
+
+    @Override
+    public Predicate<CommandSourceStack> requireCommandPermission(String node, int opLevel) {
+        return new NeoForgeCommandRequirement<>(this, node, opLevel);
     }
 
     @Override

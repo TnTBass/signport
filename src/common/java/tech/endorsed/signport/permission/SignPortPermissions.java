@@ -1,11 +1,16 @@
 package tech.endorsed.signport.permission;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.world.entity.player.Player;
 import tech.endorsed.signport.config.SignPortConfig;
+
+import java.util.function.Predicate;
 
 public final class SignPortPermissions {
 	public static final String ANCHOR_CREATE = SignPortPermissionPolicy.ANCHOR_CREATE;
@@ -35,6 +40,10 @@ public final class SignPortPermissions {
 
 	public static boolean canListAnchors(CommandSourceStack source) {
 		return provider.check(source, ANCHOR_LIST, SignPortConfig.get().protectedActionOpLevel());
+	}
+
+	public static Predicate<CommandSourceStack> requireAnchorPermission(String node) {
+		return provider.requireCommandPermission(node, SignPortConfig.get().protectedActionOpLevel());
 	}
 
 	public static boolean canUseTeleportCommand(CommandSourceStack source) {
@@ -90,6 +99,10 @@ public final class SignPortPermissions {
 		boolean check(Player player, String node, int opLevel);
 
 		boolean check(Player player, String node, boolean fallback);
+
+		default Predicate<CommandSourceStack> requireCommandPermission(String node, int opLevel) {
+			return Commands.hasPermission(new PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.byId(opLevel))));
+		}
 	}
 
 	private static boolean hasOpLevel(PermissionSet permissions, int opLevel) {

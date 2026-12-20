@@ -1,19 +1,17 @@
 package tech.endorsed.signport.mixin;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Renderable;
-import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.narration.NarratableEntry;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
+import net.minecraft.client.gui.layouts.LayoutElement;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
-import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.input.PreeditEvent;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -23,9 +21,9 @@ import net.minecraft.world.level.block.entity.SignBlockEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import tech.endorsed.signport.client.AnchorClient;
@@ -41,7 +39,7 @@ import java.util.Locale;
 import java.util.Map;
 
 @Mixin(AbstractSignEditScreen.class)
-public abstract class AbstractSignEditScreenMixin {
+public abstract class AbstractSignEditScreenMixin extends Screen {
     private static final int MAX_SUGGESTIONS = 8;
     private static final int MAX_TEMPLATE_SUGGESTIONS = 6;
     private static final int SUGGESTION_WIDTH = 220;
@@ -54,7 +52,8 @@ public abstract class AbstractSignEditScreenMixin {
 
     @Shadow @Final protected SignBlockEntity sign;
     @Shadow @Final private String[] messages;
-    @Shadow private int line;
+    @Shadow @Final private HeaderAndFooterLayout layout;
+    private final EditBox[] signportSignLines = new EditBox[4];
 
     private List<AnchorClient> signportSuggestions = List.of();
     private int signportSelectedSuggestion = 0;
@@ -82,28 +81,47 @@ public abstract class AbstractSignEditScreenMixin {
     private int signportTemplateDimensionX;
     private int signportTemplateDimensionY;
 
-    @Invoker("setMessage")
-    protected abstract void signportSetMessage(String message);
-
-    private <T extends GuiEventListener & Renderable & NarratableEntry> T signportAddRenderableWidget(T widget) {
-        return ((ScreenAccessor) (Object) this).signport$addRenderableWidget(widget);
+    protected AbstractSignEditScreenMixin(Component title) {
+        super(title);
     }
 
-    private void signportSetInitialFocus(GuiEventListener listener) {
-        ((ScreenAccessor) (Object) this).signport$setInitialFocus(listener);
+    @ModifyArg(method = "init", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/layouts/LinearLayout;addChild(Lnet/minecraft/client/gui/layouts/LayoutElement;)Lnet/minecraft/client/gui/layouts/LayoutElement;"))
+    private LayoutElement signportCaptureSignLine(LayoutElement widget, @Local(ordinal = 0) int index) {
+        signportSignLines[index] = (EditBox) widget;
+        return widget;
     }
 
     @Inject(method = "init", at = @At("TAIL"))
-    private void signportAddSuggestionClickTarget(CallbackInfo ci) {
-        signportAddRenderableWidget(new SuggestionClickTarget());
-        int doneY = ((AbstractSignEditScreen) (Object) this).height / 4 + 144;
-        signportTemplateButton = signportAddRenderableWidget(Button.builder(Component.literal("SignPort Template"),
+    private void signportAddTemplateControls(CallbackInfo ci) {
+        signportTemplateButton = addRenderableWidget(Button.builder(Component.literal("SignPort Template"),
                         button -> openTemplateDialog())
-                .bounds(((AbstractSignEditScreen) (Object) this).width / 2 - 100, doneY - 24, 200, 20)
+                .size(200, 20)
                 .build());
         createTemplateWidgets();
+        positionTemplateControls();
         updateTemplateButtonVisibility();
         updateTemplateWidgetVisibility();
+    }
+
+    @Inject(method = "repositionElements", at = @At("TAIL"))
+    private void signportPositionTemplateControls(CallbackInfo ci) {
+        positionTemplateControls();
+    }
+
+    private void positionTemplateControls() {
+        if (signportTemplateButton == null) return;
+        signportTemplateButton.setPosition(width / 2 - 100, height - layout.getFooterHeight() - 24);
+        signportTemplateLeft = (width - TEMPLATE_WIDTH) / 2;
+        signportTemplateTop = Math.max(28, (height - TEMPLATE_HEIGHT) / 2);
+        int fieldX = signportTemplateLeft + 40;
+        signportTemplateTargetField.setPosition(fieldX, signportTemplateTop + 18);
+        signportTemplateDimensionButton.setPosition(fieldX, signportTemplateTop + 38);
+        signportTemplateLabelField.setPosition(fieldX, signportTemplateTop + 58);
+        signportTemplateApplyButton.setPosition(signportTemplateLeft + TEMPLATE_WIDTH - 132,
+                signportTemplateTop + TEMPLATE_HEIGHT - 28);
+        signportTemplateCancelButton.setPosition(signportTemplateLeft + TEMPLATE_WIDTH - 68,
+                signportTemplateTop + TEMPLATE_HEIGHT - 28);
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
@@ -178,40 +196,21 @@ public abstract class AbstractSignEditScreenMixin {
         refreshSuggestions();
     }
 
-    @Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
-    private void signportHandleTemplateChar(CharacterEvent event, CallbackInfoReturnable<Boolean> cir) {
-        if (signportTemplateOpen) {
-            signportTemplateTargetField.charTyped(event);
-            signportTemplateLabelField.charTyped(event);
-            refreshTemplateSuggestions();
-            updateTemplateWidgetVisibility();
-            cir.setReturnValue(true);
-            return;
+    @Inject(method = "setMessage", at = @At("RETURN"))
+    private void signportAfterSignLineEdit(int index, String message, CallbackInfo ci) {
+        if (!signportTemplateOpen) {
+            signportDismissed = false;
+            refreshSuggestions();
         }
     }
 
-    @Inject(method = "charTyped", at = @At("RETURN"))
-    private void signportAfterChar(CharacterEvent event, CallbackInfoReturnable<Boolean> cir) {
-        if (signportTemplateOpen) return;
-        signportDismissed = false;
-        refreshSuggestions();
-    }
-
-    @Inject(method = "preeditUpdated", at = @At("HEAD"), cancellable = true)
-    private void signportHandleTemplatePreedit(PreeditEvent event, CallbackInfoReturnable<Boolean> cir) {
-        if (signportTemplateOpen) {
-            EditBox focused = signportTemplateTargetField.isFocused()
-                    ? signportTemplateTargetField : signportTemplateLabelField;
-            cir.setReturnValue(focused.preeditUpdated(event));
-        }
-    }
-
-    @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void signportRenderSuggestions(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         updateTemplateButtonVisibility();
         updateTemplateWidgetVisibility();
+        super.extractRenderState(graphics);
         if (signportTemplateOpen) {
-            renderTemplateDialog(graphics, mouseX, mouseY);
+            renderTemplateDialog(graphics, graphics.mouseX(), graphics.mouseY());
             return;
         }
         refreshSuggestions();
@@ -262,7 +261,7 @@ public abstract class AbstractSignEditScreenMixin {
 
     private void refreshSuggestions() {
         if (!SignPortClientConfig.get().signEditorAutocompleteEnabled || SignPortClientState.anchors().isEmpty()
-                || signportTemplateOpen || signportDismissed || line != 2 || !PortSignFormat.isPortalMarker(messages[1])) {
+                || signportTemplateOpen || signportDismissed || getFocused() != signportSignLines[2] || !PortSignFormat.isPortalMarker(messages[1])) {
             signportSuggestions = List.of();
             signportSelectedSuggestion = 0;
             signportScrollOffset = 0;
@@ -307,27 +306,17 @@ public abstract class AbstractSignEditScreenMixin {
     }
 
     private void acceptSuggestion(AnchorClient anchor) {
-        signportSetMessage(anchor.name());
-        // Also fill in the dimension on line 3 when not already specified
+        signportSignLines[2].setValue(anchor.name());
         if (PortSignFormat.parseDimensionId(messages[3]) == null) {
-            int savedLine = line;
-            try {
-                line = 3;
-                signportSetMessage(dimensionShortName(anchor.dimension()));
-            } finally {
-                line = savedLine;
-            }
+            signportSignLines[3].setValue(dimensionShortName(anchor.dimension()));
         }
+        repositionElements();
         signportDismissed = true;
         signportSuggestions = List.of();
     }
 
     private void createTemplateWidgets() {
-        AbstractSignEditScreen screen = (AbstractSignEditScreen) (Object) this;
-        signportTemplateLeft = (screen.width - TEMPLATE_WIDTH) / 2;
-        signportTemplateTop = Math.max(28, (screen.height - TEMPLATE_HEIGHT) / 2);
-        int fieldX = signportTemplateLeft + 40;
-        signportTemplateTargetField = signportAddRenderableWidget(new EditBox(screen.getFont(), fieldX, signportTemplateTop + 18,
+        signportTemplateTargetField = addRenderableWidget(new EditBox(font,
                 TEMPLATE_FIELD_WIDTH, TEMPLATE_FIELD_HEIGHT, Component.literal("Target anchor")));
         signportTemplateTargetField.setMaxLength(64);
         signportTemplateTargetField.setHint(Component.literal("Anchor name (line 3)"));
@@ -335,21 +324,21 @@ public abstract class AbstractSignEditScreenMixin {
             rebuildTemplateDimensions();
             refreshTemplateSuggestions();
         });
-        signportTemplateDimensionButton = signportAddRenderableWidget(Button.builder(Component.literal("Dimension (line 4, optional)"),
+        signportTemplateDimensionButton = addRenderableWidget(Button.builder(Component.literal("Dimension (line 4, optional)"),
                         button -> signportTemplateDimensionOpen = !signportTemplateDimensionOpen)
-                .bounds(fieldX, signportTemplateTop + 38, TEMPLATE_FIELD_WIDTH, TEMPLATE_FIELD_HEIGHT)
+                .size(TEMPLATE_FIELD_WIDTH, TEMPLATE_FIELD_HEIGHT)
                 .build());
-        signportTemplateLabelField = signportAddRenderableWidget(new EditBox(screen.getFont(), fieldX, signportTemplateTop + 58,
+        signportTemplateLabelField = addRenderableWidget(new EditBox(font,
                 TEMPLATE_FIELD_WIDTH, TEMPLATE_FIELD_HEIGHT, Component.literal("Decoration line")));
         signportTemplateLabelField.setMaxLength(64);
         signportTemplateLabelField.setHint(Component.literal("Optional label (line 1)"));
-        signportTemplateApplyButton = signportAddRenderableWidget(Button.builder(Component.literal("Apply"),
+        signportTemplateApplyButton = addRenderableWidget(Button.builder(Component.literal("Apply"),
                         button -> applyTemplateDialog())
-                .bounds(signportTemplateLeft + TEMPLATE_WIDTH - 132, signportTemplateTop + TEMPLATE_HEIGHT - 28, 58, 20)
+                .size(58, 20)
                 .build());
-        signportTemplateCancelButton = signportAddRenderableWidget(Button.builder(Component.literal("Cancel"),
+        signportTemplateCancelButton = addRenderableWidget(Button.builder(Component.literal("Cancel"),
                         button -> closeTemplateDialog())
-                .bounds(signportTemplateLeft + TEMPLATE_WIDTH - 68, signportTemplateTop + TEMPLATE_HEIGHT - 28, 58, 20)
+                .size(58, 20)
                 .build());
     }
 
@@ -376,26 +365,22 @@ public abstract class AbstractSignEditScreenMixin {
         signportTemplateDimensionOpen = false;
         signportTemplateSuggestions = List.of();
         updateTemplateWidgetVisibility();
-        AbstractSignEditScreen screen = (AbstractSignEditScreen) (Object) this;
-        screen.setFocused(null);
-        net.minecraft.client.Minecraft.getInstance().onTextInputFocusChange(screen, true);
+        setInitialFocus(signportSignLines[2]);
     }
 
     private void applyTemplateDialog() {
         String anchorName = PortSignFormat.normalizeLine(signportTemplateTargetField.getValue());
         if (anchorName.isBlank()) return;
 
-        int previousLine = line;
         List<String> templateLines = List.of(
                 signportTemplateLabelField.getValue(),
                 "[sp]",
                 anchorName,
                 selectedTemplateDimension().map(option -> dimensionShortName(option.dimension())).orElse(""));
         for (int i = 0; i < templateLines.size(); i++) {
-            line = i;
-            signportSetMessage(templateLines.get(i));
+            signportSignLines[i].setValue(templateLines.get(i));
         }
-        line = previousLine;
+        repositionElements();
         closeTemplateDialog();
     }
 
@@ -442,7 +427,8 @@ public abstract class AbstractSignEditScreenMixin {
         double mouseX = event.x();
         double mouseY = event.y();
         int visibleTemplateCount = Math.min(MAX_TEMPLATE_SUGGESTIONS, signportTemplateSuggestions.size());
-        if (mouseX >= signportTemplateSuggestionX && mouseX < signportTemplateSuggestionX + SUGGESTION_WIDTH
+        if (signportTemplateTargetField.isFocused()
+                && mouseX >= signportTemplateSuggestionX && mouseX < signportTemplateSuggestionX + SUGGESTION_WIDTH
                 && mouseY >= signportTemplateSuggestionY
                 && mouseY < signportTemplateSuggestionY + visibleTemplateCount * SUGGESTION_ROW_HEIGHT) {
             int index = (int) ((mouseY - signportTemplateSuggestionY) / SUGGESTION_ROW_HEIGHT) + signportTemplateScrollOffset;
@@ -553,7 +539,7 @@ public abstract class AbstractSignEditScreenMixin {
         graphics.outline(signportTemplateLeft, signportTemplateTop, TEMPLATE_WIDTH, TEMPLATE_HEIGHT, 0xFF6F8CAF);
         graphics.centeredText(net.minecraft.client.Minecraft.getInstance().font, Component.literal("SignPort Template"),
                 signportTemplateLeft + TEMPLATE_WIDTH / 2, signportTemplateTop + 10, 0xFFFFFFFF);
-        renderTemplateControls(graphics, mouseX, mouseY);
+        renderTemplateControls(graphics);
         renderTemplateExample(graphics);
         renderTemplateHelpTooltip(graphics, mouseX, mouseY);
 
@@ -561,12 +547,12 @@ public abstract class AbstractSignEditScreenMixin {
         renderTemplateSuggestionPopup(graphics, mouseX, mouseY);
     }
 
-    private void renderTemplateControls(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        signportTemplateTargetField.extractRenderState(graphics, mouseX, mouseY, 0);
-        signportTemplateDimensionButton.extractRenderState(graphics, mouseX, mouseY, 0);
-        signportTemplateLabelField.extractRenderState(graphics, mouseX, mouseY, 0);
-        signportTemplateApplyButton.extractRenderState(graphics, mouseX, mouseY, 0);
-        signportTemplateCancelButton.extractRenderState(graphics, mouseX, mouseY, 0);
+    private void renderTemplateControls(GuiGraphicsExtractor graphics) {
+        signportTemplateTargetField.extractRenderState(graphics);
+        signportTemplateDimensionButton.extractRenderState(graphics);
+        signportTemplateLabelField.extractRenderState(graphics);
+        signportTemplateApplyButton.extractRenderState(graphics);
+        signportTemplateCancelButton.extractRenderState(graphics);
     }
 
     private void renderTemplateExample(GuiGraphicsExtractor graphics) {
@@ -624,7 +610,7 @@ public abstract class AbstractSignEditScreenMixin {
     }
 
     private void focusTemplateField(EditBox field) {
-        signportSetInitialFocus(field);
+        setInitialFocus(field);
     }
 
     private boolean hoverTemplateExampleLine(int mouseX, int mouseY, int lineNumber) {
@@ -687,7 +673,7 @@ public abstract class AbstractSignEditScreenMixin {
 
     private void updateTemplateButtonVisibility() {
         if (signportTemplateButton != null) {
-            signportTemplateButton.visible = canShowTemplateButton();
+            signportTemplateButton.setVisible(canShowTemplateButton());
             signportTemplateButton.active = canShowTemplateButton();
         }
         if (!canShowTemplateButton() && signportTemplateOpen) {
@@ -702,16 +688,16 @@ public abstract class AbstractSignEditScreenMixin {
 
     private void updateTemplateWidgetVisibility() {
         if (signportTemplateTargetField == null) return;
-        signportTemplateTargetField.visible = signportTemplateOpen;
+        signportTemplateTargetField.setVisible(signportTemplateOpen);
         signportTemplateTargetField.active = signportTemplateOpen;
-        signportTemplateLabelField.visible = signportTemplateOpen;
+        signportTemplateLabelField.setVisible(signportTemplateOpen);
         signportTemplateLabelField.active = signportTemplateOpen;
-        signportTemplateDimensionButton.visible = signportTemplateOpen;
+        signportTemplateDimensionButton.setVisible(signportTemplateOpen);
         signportTemplateDimensionButton.active = signportTemplateOpen && signportTemplateDimensionOptions.size() > 1;
-        signportTemplateApplyButton.visible = signportTemplateOpen;
+        signportTemplateApplyButton.setVisible(signportTemplateOpen);
         signportTemplateApplyButton.active = signportTemplateOpen
                 && !PortSignFormat.normalizeLine(signportTemplateTargetField.getValue()).isBlank();
-        signportTemplateCancelButton.visible = signportTemplateOpen;
+        signportTemplateCancelButton.setVisible(signportTemplateOpen);
         signportTemplateCancelButton.active = signportTemplateOpen;
         updateDimensionButtonLabel();
     }
@@ -734,45 +720,19 @@ public abstract class AbstractSignEditScreenMixin {
         }
     }
 
-    private final class SuggestionClickTarget extends AbstractWidget {
-        private SuggestionClickTarget() {
-            super(0, 0, 0, 0, net.minecraft.network.chat.Component.empty());
-        }
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && handleSuggestionMouseClick(event)) return true;
+        if (!signportTemplateOpen) return super.mouseClicked(event, doubleClick);
 
-        @Override
-        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-            return handleSuggestionMouseClick(event);
-        }
-
-        @Override
-        public boolean isMouseOver(double mouseX, double mouseY) {
-            if (signportTemplateOpen) {
-                int visibleTemplateCount = Math.min(MAX_TEMPLATE_SUGGESTIONS, signportTemplateSuggestions.size());
-                return (mouseX >= signportTemplateSuggestionX
-                        && mouseX < signportTemplateSuggestionX + SUGGESTION_WIDTH
-                        && mouseY >= signportTemplateSuggestionY
-                        && mouseY < signportTemplateSuggestionY + visibleTemplateCount * SUGGESTION_ROW_HEIGHT)
-                        || (signportTemplateDimensionOpen
-                        && mouseX >= signportTemplateDimensionX
-                        && mouseX < signportTemplateDimensionX + TEMPLATE_FIELD_WIDTH
-                        && mouseY >= signportTemplateDimensionY
-                        && mouseY < signportTemplateDimensionY + signportTemplateDimensionOptions.size() * TEMPLATE_ROW_HEIGHT);
+        for (AbstractWidget widget : List.of(signportTemplateTargetField, signportTemplateLabelField,
+                signportTemplateDimensionButton, signportTemplateApplyButton, signportTemplateCancelButton)) {
+            if (widget.mouseClicked(event, doubleClick) && signportTemplateOpen) {
+                setFocused(widget);
+                setDragging(event.button() == InputConstants.MOUSE_BUTTON_LEFT);
+                break;
             }
-            refreshSuggestions();
-            int visibleCount = Math.min(MAX_SUGGESTIONS, signportSuggestions.size());
-            return !signportSuggestions.isEmpty()
-                    && mouseX >= signportPopupX
-                    && mouseX < signportPopupX + SUGGESTION_WIDTH
-                    && mouseY >= signportPopupY
-                    && mouseY < signportPopupY + visibleCount * SUGGESTION_ROW_HEIGHT;
         }
-
-        @Override
-        protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput narrationElementOutput) {
-        }
+        return true;
     }
 }
