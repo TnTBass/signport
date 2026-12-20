@@ -1,0 +1,128 @@
+name: retry marketplace release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: 'Existing GitHub release tag, for example v2.3.2+mc26.3'
+        required: true
+        type: string
+      approved:
+        description: 'Tyler approved retrying this loader and destination'
+        required: true
+        type: boolean
+      marketplace:
+        description: 'Marketplace to retry'
+        required: true
+        type: choice
+        options:
+          - curseforge
+          - modrinth
+      loader:
+        description: 'Loader artifact to publish'
+        required: true
+        type: choice
+        options:
+          - fabric
+          - neoforge
+
+permissions:
+  contents: read
+
+jobs:
+  retry-marketplace:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: validate retry inputs
+        id: release_tag
+        env:
+          DISPATCH_TAG: ${{ inputs.release_ref }}
+          APPROVED: ${{ inputs.approved }}
+          MARKETPLACE: ${{ inputs.marketplace }}
+          MOD_LOADER: ${{ inputs.loader }}
+        run: |
+          tag="$DISPATCH_TAG"
+          if [[ "$APPROVED" != "true" ]]; then
+            echo "Marketplace retry requires approval."
+            exit 1
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\+mc[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "Release tags must match v<major>.<minor>.<patch>+mc<mc-version>."
+            exit 1
+          fi
+          case "$MARKETPLACE" in
+            curseforge|modrinth) ;;
+            *) echo "Select CurseForge or Modrinth."; exit 1 ;;
+          esac
+          case "$MOD_LOADER" in
+            fabric) directory="build/libs" ;;
+            neoforge) directory="neoforge/build/libs" ;;
+            *) echo "Select Fabric or NeoForge."; exit 1 ;;
+          esac
+
+          version="${tag#v}"
+          asset="signport-$MOD_LOADER-$version.jar"
+          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "RELEASE_REF=$tag"
+            echo "RELEASE_VERSION=$version"
+            echo "MOD_LOADER=$MOD_LOADER"
+            echo "RELEASE_ASSET=$asset"
+            echo "ARTIFACT_DIRECTORY=$directory"
+            echo "JAR_PATH=$directory/$asset"
+          } >> "$GITHUB_ENV"
+      # Older release tags can predate the current renderer and upload scripts.
+      - name: checkout retry tooling
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: checkout approved notes at release tag
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ steps.release_tag.outputs.ref }}
+          path: release-source
+          persist-credentials: false
+      - name: download released artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft="$(gh release view "$RELEASE_REF" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+          if [[ "$draft" != "false" ]]; then
+            echo "Marketplace retry requires a published GitHub Release."
+            exit 1
+          fi
+          mkdir -p "$ARTIFACT_DIRECTORY"
+          gh release download "$RELEASE_REF" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$RELEASE_ASSET" --dir "$ARTIFACT_DIRECTORY"
+          test -s "$JAR_PATH"
+      - name: retry curseforge upload
+        if: ${{ inputs.marketplace == 'curseforge' }}
+        id: curseforge
+        shell: pwsh
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          CURSEFORGE_PROJECT_ID: ${{ secrets.CURSEFORGE_PROJECT_ID }}
+        run: |
+          ./scripts/upload-curseforge.ps1 `
+            -Slug "signport" `
+            -Loader $env:MOD_LOADER `
+            -Version $env:RELEASE_VERSION `
+            -JarPath $env:JAR_PATH `
+            -NotesRoot "release-source"
+      - name: report curseforge file ID
+        if: ${{ inputs.marketplace == 'curseforge' }}
+        run: echo "CurseForge file ID is ${{ steps.curseforge.outputs.curseforge_file_id }}"
+      - name: retry modrinth upload
+        if: ${{ inputs.marketplace == 'modrinth' }}
+        shell: pwsh
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          ./scripts/upload-modrinth.ps1 `
+            -Slug "signport" `
+            -Loader $env:MOD_LOADER `
+            -Version $env:RELEASE_VERSION `
+            -JarPath $env:JAR_PATH `
+            -NotesRoot "release-source" `
+            -SkipListingSync

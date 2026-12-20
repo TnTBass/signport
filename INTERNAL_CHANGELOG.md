@@ -4,6 +4,10 @@ Internal repo, build, workflow, and release-process changes are documented here.
 
 ## Unreleased
 
+- Standardized the [release process](docs/releases.md). The local build uses Python for publishing checks, the initial publish checks out the exact release tag, and marketplace retries reuse the selected GitHub release jar and notes from that tag.
+  - Verified on Linux with Corretto 25.0.5.1 and Minecraft 26.3. `bash ./gradlew build --quiet` passed without PowerShell on PATH and produced both mod and sources jars. The root suite passed 95 tests and NeoForge passed 13. `checkReleasePublishingSources` passed all nine Python tests for notes, dispatch and tag checkout, artifacts, and retries. The PowerShell publishers parsed and passed mocked metadata checks against tagged notes.
+  - `checkNeoForgeRuntimeStartupLoad` passed metadata, mixin, mod classloader, server startup, and entrypoint markers in the NeoForge 26.3.0.8-beta ModDev harness. Dedicated server startup, vanilla-client fallback, permissions (Fabric LuckPerms and NeoForge native), portal and anchor gameplay, and optional modded-client behavior remain pending on both packaged jars. See the [in-game checklist](docs/validation.md#packaged-release-checks).
+
 - Updated the agent handoff and release guidance for Fabric and NeoForge. The changelog gate now covers both loaders’ production sources and resources, NeoForge build configuration, release scripts, and marketplace notes.
 - Updated Gradle, JUnit, the compile-only BlueMap API, and pinned GitHub Actions; grouped weekly Dependabot version updates by ecosystem.
 - Added required Client/Server environment metadata to CurseForge uploads and made CurseForge retries reuse the original GitHub release jars.

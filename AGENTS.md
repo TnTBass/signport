@@ -28,7 +28,7 @@ SignPort lets Minecraft players create named anchors and use signs as portals. I
 
 ## Verify and commit
 
-- Run `./gradlew build` on Linux or macOS, or `gradlew.bat build` from the repository on Windows (use `.\gradlew.bat build` in PowerShell). The publishing source check needs `pwsh` on Linux or macOS and `powershell` on Windows. Add `--quiet` and capture output to a log for a compact failure summary.
+- Run `./gradlew build` on Linux or macOS, or `gradlew.bat build` from the repository on Windows (use `.\gradlew.bat build` in PowerShell). The publishing source check uses Python 3. Its workflow shell tests use Bash. Add `--quiet` and capture output to a log for a compact failure summary.
 - Add an Unreleased bullet to [CHANGELOG.md](CHANGELOG.md) for player or admin changes, or [INTERNAL_CHANGELOG.md](INTERNAL_CHANGELOG.md) for maintainer changes. `checkChangelog` covers code and resources in all six production roots, Gradle build inputs including `neoforge/build.gradle`, GitHub workflows, release scripts, marketplace changelogs, and the README. The gate skips the `dependabot[bot]` actor and `dependabot/` branches or GitHub refs.
 - Common Java classes ending in `Config`, `Format`, `Resolver`, or `State` need a matching test in `src/test/java`. The full build also checks loader boundaries, jar contents, wrapper checksum, source hygiene, and publishing scripts. See [build.gradle](build.gradle).
 - Run `./gradlew checkNeoForgeRuntimeStartupLoad` when the change needs a NeoForge server startup smoke test. Use the [in-game checklist](docs/validation.md) for Fabric permission-provider and live portal behavior, with Minecraft and dependency versions from the branch under test.
@@ -36,4 +36,4 @@ SignPort lets Minecraft players create named anchors and use signs as portals. I
 
 ## Releases
 
-Follow the [release steps](README.md#releases) and [release workflow](.github/workflows/release.yml). Before pushing release preparation or a release tag, show the user the exact versioned public changelog section and any loader-specific marketplace notes that will be published, then wait for approval. GitHub uses the versioned public changelog section. Modrinth and CurseForge use `changelogs/<version>/fabric.md` and `changelogs/<version>/neoforge.md` when present and fall back to the public notes. The workflow publishes Fabric and NeoForge artifacts from `build/libs` and `neoforge/build/libs`. For a CurseForge retry, use the [retry workflow](.github/workflows/publish-curseforge.yml), which reuses the original GitHub release jar.
+Follow the [release guide](docs/releases.md) for building and verifying both packaged loaders, recording results, previewing exact notes for Tyler's approval, and publishing the verified tag. Use the [marketplace retry workflow](.github/workflows/retry-marketplace.yml) for a single failed destination and loader. It reuses the original GitHub Release jar and the notes from the tag.
