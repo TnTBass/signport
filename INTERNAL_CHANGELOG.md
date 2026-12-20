@@ -4,6 +4,7 @@ Internal repo, build, workflow, and release-process changes are documented here.
 
 ## Unreleased
 
+- Updated the agent handoff and release guidance for Fabric and NeoForge. The changelog gate now covers both loaders’ production sources and resources, NeoForge build configuration, release scripts, and marketplace notes.
 - Updated Gradle, JUnit, the compile-only BlueMap API, and pinned GitHub Actions; grouped weekly Dependabot version updates by ecosystem.
 - Added required Client/Server environment metadata to CurseForge uploads and made CurseForge retries reuse the original GitHub release jars.
 

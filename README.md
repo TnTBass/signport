@@ -135,14 +135,14 @@ When installed client-side, SignPort also creates `config/signport-client.json` 
 
 Release tags use `v<version>`, where the version includes the Minecraft target, for example `v1.1.0+mc26.1.2`.
 
-To publish a release, move the relevant changelog entries into a versioned section, update `mod_version` in `gradle.properties`, run `.\gradlew.bat build`, commit the release prep, tag the commit, and push `main` with the tag:
+To prepare a release, move the relevant public changelog entries into a versioned section, update `mod_version` in `gradle.properties`, and run `./gradlew build` on Linux or macOS or `.\gradlew.bat build` in Windows PowerShell. Commit the release prep and tag the commit. With approval, push `main` and the tag.
 
 ```powershell
 git tag v1.1.0+mc26.1.2
 git push origin main v1.1.0+mc26.1.2
 ```
 
-Pushing the tag runs the release workflow. It builds with Java 25, creates a GitHub Release, attaches the remapped mod jar and sources jar from `build/libs`, and publishes the same build to Modrinth and CurseForge.
+Pushing the tag runs the release workflow. It builds with Java 25 and attaches the Fabric mod and sources jars from `build/libs` and the NeoForge mod and sources jars from `neoforge/build/libs` to the GitHub Release. It publishes each loader’s mod jar to Modrinth and CurseForge.
 
 GitHub uses the versioned public `CHANGELOG.md` section. Modrinth and CurseForge use `changelogs/<version>/fabric.md` or `neoforge.md` when provided, otherwise they use the public changelog. Manual uploads use the same selection; an explicit `-ChangelogPath` overrides it.
 

@@ -248,8 +248,8 @@ tasks.register("checkChangelog") {
 			return
 		}
 
-		def releasablePattern = ~/^(src\/main\/|build\.gradle|settings\.gradle|gradle\.properties|gradle\/|\.github\/workflows\/|README\.md$)/
-		def releasableFiles = changedFiles.findAll { it ==~ releasablePattern || it.find(releasablePattern) }
+		def releasablePattern = ~/^(src\/(common|commonClient|fabric|fabricClient|neoforge|neoforgeClient)\/(java|resources)\/|gradle\/|\.github\/workflows\/|scripts\/|changelogs\/)|^(build\.gradle|neoforge\/build\.gradle|settings\.gradle|gradle\.properties|README\.md)$/
+		def releasableFiles = changedFiles.findAll { it.find(releasablePattern) }
 
 		if (releasableFiles.isEmpty()) {
 			logger.lifecycle("No releasable changes found; changelog gate skipped.")
