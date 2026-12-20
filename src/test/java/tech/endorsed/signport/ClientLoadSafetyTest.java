@@ -73,7 +73,7 @@ class ClientLoadSafetyTest {
     }
 
     @Test
-    void metadataTargetsMinecraft26Point3WithBoundedCompatibility() throws IOException {
+    void metadataTargetsMinecraft26Point3WithMinimumVersions() throws IOException {
         String properties = Files.readString(Path.of("gradle.properties"));
         String buildGradle = Files.readString(Path.of("build.gradle"));
         String neoForgeBuildGradle = Files.readString(Path.of("neoforge/build.gradle"));
@@ -95,9 +95,9 @@ class ClientLoadSafetyTest {
         assertTrue(neoForgeMetadata.contains("version=\"${displayVersion}\""));
         assertFalse(neoForgeMetadata.contains("version=\"${version}\""));
         assertTrue(fabricMetadata.contains("\"fabricloader\": \">=0.19.5\""));
-        assertTrue(fabricMetadata.contains("\"minecraft\": \"~26.3\""));
-        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.3.0.8-beta,26.4)\""));
-        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.3,26.4)\""));
+        assertTrue(fabricMetadata.contains("\"minecraft\": \">=26.3\""));
+        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.3.0.8-beta,)\""));
+        assertTrue(neoForgeMetadata.contains("versionRange=\"[26.3,)\""));
         assertFalse(neoForgeMetadata.contains("versionRange=\"[26.3]\""));
     }
 

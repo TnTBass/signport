@@ -6,6 +6,8 @@ This project uses SemVer-style mod versions. Release entries should include the 
 
 ## Unreleased
 
+- Removed the upper Minecraft version limit on Fabric and NeoForge and the matching NeoForge loader version limit. The minimum Minecraft version is 26.3.
+
 ## 2.3.2+mc26.3 - 2026-09-21
 
 - Updated compatibility to Minecraft 26.3 for Fabric and NeoForge.
