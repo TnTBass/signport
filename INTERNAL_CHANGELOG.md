@@ -4,7 +4,7 @@ Internal repo, build, workflow, and release-process changes are documented here.
 
 ## Unreleased
 
-- Built the Minecraft 26.4.1 port against Java 25, Fabric Loader 0.20.0, Fabric API 0.169.5+26.4.1, and NeoForge 26.4.1.0-beta. The build and Fabric mixin checks passed. Foundry playtesting remains pending for command permissions, vanilla-client suggestions, and the client screens.
+- Built the Minecraft 26.4.1 port in `07b6da5` against Java 25, Fabric Loader 0.20.0, Fabric API 0.169.5+26.4.1, and NeoForge 26.4.1.0-beta. The local build, Fabric mixin checks, and [CI build](https://github.com/TnTBass/signport/actions/runs/50676157117) passed. A player smoke test passed on Minecraft 26.4.1. The report did not identify a loader or cover the detailed checks for command permissions, vanilla-client suggestions, and client screens.
 - Updated Gradle, JUnit, the compile-only BlueMap API, and pinned GitHub Actions; grouped weekly Dependabot version updates by ecosystem.
 - Added required Client/Server environment metadata to CurseForge uploads and made CurseForge retries reuse the original GitHub release jars.
 
