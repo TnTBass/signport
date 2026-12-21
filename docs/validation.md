@@ -1,17 +1,24 @@
-# In-Game Validation
+# In-game validation
 
-Use this checklist to validate SignPort on a real Fabric server. The focus is permission behavior through `fabric-permissions-api` with LuckPerms as the permission provider.
+## Packaged release checks
+
+Test the Fabric and NeoForge mod jars built from the release candidate. Use a fresh server for each loader and the matching Minecraft and dependency versions in [gradle.properties](../gradle.properties). Record the jar filename or hash and results for each loader.
+
+| Scenario | Expected result on both loaders |
+| --- | --- |
+| Start the packaged dedicated server | SignPort loads without loader or mixin errors and the server reaches player login. |
+| Connect with a vanilla client | An operator can create and list anchors, create a portal sign, and use it. A default player can use the sign and `/signport tp` with the vanilla permission defaults. Restart and confirm the anchor and portal still work. |
+| Check portal destinations | Use a sign for an anchor in another dimension and recover safely from an invalid destination on a separate sign. |
+| Check permission enforcement | Confirm operator and default player behavior for anchor management and sign create, edit, break, and use. Run the Fabric LuckPerms checks below and exercise the registered permission nodes through NeoForge's permission system. |
+| Connect with the optional SignPort client | On the matching loader, confirm anchor sync, anchor browser teleport, sign editor suggestions, and portal HUD. Connect the modded client to a compatible server without SignPort and confirm the server-dependent features disable without interfering with vanilla play. |
+
+## Fabric permission-provider checklist
+
+Use this checklist to validate permission behavior through `fabric-permissions-api` with LuckPerms as the permission provider.
 
 ## Test Matrix
 
-Target versions:
-
-- Minecraft `26.1.2`
-- Java `25`
-- SignPort build from this repository
-- Fabric API compatible with the project dependencies
-- `fabric-permissions-api`
-- LuckPerms for Fabric
+Use Java 25, a SignPort Fabric jar built from the branch under test, and the Minecraft and Fabric API versions from that branch’s [gradle.properties](../gradle.properties). Install LuckPerms for Fabric.
 
 Permission defaults implemented by SignPort:
 
@@ -28,7 +35,7 @@ Permission defaults implemented by SignPort:
 
 ## Setup
 
-1. Build the mod with `.\gradlew.bat build`.
+1. Build the mod with `./gradlew build` on Linux or macOS or `.\gradlew.bat build` in Windows PowerShell.
 2. Install the generated SignPort jar, Fabric API, `fabric-permissions-api`, and LuckPerms in a Fabric server.
 3. Start the server and confirm it reaches the player login state without SignPort, Fabric API, `fabric-permissions-api`, or LuckPerms errors.
 4. Join with two test accounts:

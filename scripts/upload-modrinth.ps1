@@ -5,7 +5,9 @@ param(
     [string] $Version = "",
     [string] $JarPath = "",
     [string] $SourcesJarPath = "",
-    [string] $ChangelogPath = ""
+    [string] $ChangelogPath = "",
+    [string] $NotesRoot = "",
+    [switch] $SkipListingSync
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,55 +42,11 @@ $versionDataPath = Join-Path $uploadDir "modrinth-version-data.json"
 New-Item -ItemType Directory -Force -Path $uploadDir | Out-Null
 $curl = if ($IsWindows) { "curl.exe" } else { "curl" }
 
-function Get-Changelog {
-    param(
-        [string] $Version,
-        [string] $Path
-    )
-
-    if ([string]::IsNullOrWhiteSpace($Path)) {
-        $Path = "changelogs/$Version/$Loader.md"
-    }
-
-    if (![string]::IsNullOrWhiteSpace($Path)) {
-        $resolvedPath = Join-Path $root $Path
-        if (Test-Path -LiteralPath $resolvedPath) {
-            $content = Get-Content -Raw -LiteralPath $resolvedPath
-            if ($null -eq $content) {
-                $content = ""
-            }
-            $content = $content.Trim()
-            if (![string]::IsNullOrWhiteSpace($content)) {
-                return $content
-            }
-        }
-    }
-
-    $lines = Get-Content -LiteralPath (Join-Path $root "CHANGELOG.md")
-    $capturing = $false
-    $captured = New-Object System.Collections.Generic.List[string]
-    foreach ($line in $lines) {
-        if ($line -eq "## $Version" -or $line -like "## $Version - *") {
-            $capturing = $true
-            continue
-        }
-
-        if ($capturing -and $line -like "## *") {
-            break
-        }
-
-        if ($capturing) {
-            $captured.Add($line)
-        }
-    }
-
-    $changelog = ($captured -join "`n").Trim()
-    if ([string]::IsNullOrWhiteSpace($changelog)) {
-        return "SignPort $Version"
-    }
-
-    return $changelog
+if ([string]::IsNullOrWhiteSpace($NotesRoot)) {
+    $NotesRoot = $root
 }
+. (Join-Path $PSScriptRoot "release-notes.ps1")
+$changelog = Read-ReleaseNotes -Version $Version -Root $NotesRoot -Loader $Loader -Override $ChangelogPath
 
 # Resolve the slug to a base62 project ID — the version creation endpoint
 # does not accept slugs containing characters outside base62 (e.g. '-').
@@ -106,34 +64,36 @@ if ($null -eq $project -or [string]::IsNullOrWhiteSpace($project.id)) {
 $projectId = $project.id
 
 # Sync the project description from docs/modrinth-listing.md.
-# This runs on every release so the live page always reflects the repo source.
-$listingDoc = Join-Path $root "docs/modrinth-listing.md"
-if (Test-Path -LiteralPath $listingDoc) {
-    $listingContent = (Get-Content -Raw -LiteralPath $listingDoc) -replace "`r`n", "`n"
-    $descMatch = [regex]::Match($listingContent, '## Project Description\n+````markdown\n([\s\S]*?)````')
-    if ($descMatch.Success) {
-        $descBody = $descMatch.Groups[1].Value.TrimEnd()
-        $descPayload = [System.Text.Encoding]::UTF8.GetBytes((@{
-                    body        = $descBody
-                    client_side = "optional"
-                    server_side = "required"
-                } | ConvertTo-Json -Depth 2))
-        try {
-            Invoke-RestMethod `
-                -Uri "https://api.modrinth.com/v2/project/$Slug" `
-                -Method PATCH `
-                -Headers $headers `
-                -ContentType "application/json" `
-                -Body $descPayload | Out-Null
-            Write-Host "[SignPort] Synced Modrinth project description from docs/modrinth-listing.md."
-        } catch {
-            Write-Warning "[SignPort] Failed to sync Modrinth project description: $_"
+# Initial releases sync the listing. Artifact-only retries skip it.
+if (!$SkipListingSync) {
+    $listingDoc = Join-Path $root "docs/modrinth-listing.md"
+    if (Test-Path -LiteralPath $listingDoc) {
+        $listingContent = (Get-Content -Raw -LiteralPath $listingDoc) -replace "`r`n", "`n"
+        $descMatch = [regex]::Match($listingContent, '## Project Description\n+````markdown\n([\s\S]*?)````')
+        if ($descMatch.Success) {
+            $descBody = $descMatch.Groups[1].Value.TrimEnd()
+            $descPayload = [System.Text.Encoding]::UTF8.GetBytes((@{
+                        body        = $descBody
+                        client_side = "optional"
+                        server_side = "required"
+                    } | ConvertTo-Json -Depth 2))
+            try {
+                Invoke-RestMethod `
+                    -Uri "https://api.modrinth.com/v2/project/$Slug" `
+                    -Method PATCH `
+                    -Headers $headers `
+                    -ContentType "application/json" `
+                    -Body $descPayload | Out-Null
+                Write-Host "[SignPort] Synced Modrinth project description from docs/modrinth-listing.md."
+            } catch {
+                Write-Warning "[SignPort] Failed to sync Modrinth project description: $_"
+            }
+        } else {
+            Write-Warning "[SignPort] Could not find '## Project Description' block in docs/modrinth-listing.md — description not synced."
         }
     } else {
-        Write-Warning "[SignPort] Could not find '## Project Description' block in docs/modrinth-listing.md — description not synced."
+        Write-Warning "[SignPort] docs/modrinth-listing.md not found — Modrinth project description was not synced."
     }
-} else {
-    Write-Warning "[SignPort] docs/modrinth-listing.md not found — Modrinth project description was not synced."
 }
 
 $dependencies = @()
@@ -149,7 +109,7 @@ if ($Loader -eq "fabric") {
 $versionData = @{
     name = "SignPort $displayVersion for Minecraft $minecraftVersion"
     version_number = $Version
-    changelog = Get-Changelog -Version $Version -Path $ChangelogPath
+    changelog = $changelog
     dependencies = $dependencies
     game_versions = @($minecraftVersion)
     version_type = "release"

@@ -5,7 +5,8 @@ param(
     [string] $Loader = "fabric",
     [string] $Version = "",
     [string] $JarPath = "",
-    [string] $ChangelogPath = ""
+    [string] $ChangelogPath = "",
+    [string] $NotesRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -48,55 +49,11 @@ $metadataPath = Join-Path $uploadDir "curseforge-metadata.json"
 New-Item -ItemType Directory -Force -Path $uploadDir | Out-Null
 $curl = if ($IsWindows) { "curl.exe" } else { "curl" }
 
-function Get-Changelog {
-    param(
-        [string] $Version,
-        [string] $Path
-    )
-
-    if ([string]::IsNullOrWhiteSpace($Path)) {
-        $Path = "changelogs/$Version/$Loader.md"
-    }
-
-    if (![string]::IsNullOrWhiteSpace($Path)) {
-        $resolvedPath = Join-Path $root $Path
-        if (Test-Path -LiteralPath $resolvedPath) {
-            $content = Get-Content -Raw -LiteralPath $resolvedPath
-            if ($null -eq $content) {
-                $content = ""
-            }
-            $content = $content.Trim()
-            if (![string]::IsNullOrWhiteSpace($content)) {
-                return $content
-            }
-        }
-    }
-
-    $lines = Get-Content -LiteralPath (Join-Path $root "CHANGELOG.md")
-    $capturing = $false
-    $captured = New-Object System.Collections.Generic.List[string]
-    foreach ($line in $lines) {
-        if ($line -eq "## $Version" -or $line -like "## $Version - *") {
-            $capturing = $true
-            continue
-        }
-
-        if ($capturing -and $line -like "## *") {
-            break
-        }
-
-        if ($capturing) {
-            $captured.Add($line)
-        }
-    }
-
-    $changelog = ($captured -join "`n").Trim()
-    if ([string]::IsNullOrWhiteSpace($changelog)) {
-        return "SignPort $Version"
-    }
-
-    return $changelog
+if ([string]::IsNullOrWhiteSpace($NotesRoot)) {
+    $NotesRoot = $root
 }
+. (Join-Path $PSScriptRoot "release-notes.ps1")
+$changelog = Read-ReleaseNotes -Version $Version -Root $NotesRoot -Loader $Loader -Override $ChangelogPath
 
 function Get-CurseForgeGameVersionId {
     param(
@@ -140,7 +97,7 @@ if ($Loader -eq "fabric") {
 }
 
 $metadata = @{
-    changelog = Get-Changelog -Version $Version -Path $ChangelogPath
+    changelog = $changelog
     changelogType = "markdown"
     displayName = "SignPort $displayVersion for Minecraft $minecraftVersion"
     gameVersions = @(

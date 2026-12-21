@@ -4,7 +4,19 @@ Internal repo, build, workflow, and release-process changes are documented here.
 
 ## Unreleased
 
+- Merged the [standardized release tooling](docs/release.md) from `809bbfd` into the Minecraft 26.4.1 branch. The full Linux build passed with 96 root and 13 NeoForge JUnit tests, both jar checks, and 16 publishing fixtures. Workflow lint and a local `2.3.3+mc26.4.1` notes fixture passed. The [packaged gameplay checklist](docs/validation.md#packaged-release-checks) and approval of the versioned release notes remain pending.
+
 - Built the Minecraft 26.4.1 port in `07b6da5` against Java 25, Fabric Loader 0.20.0, Fabric API 0.169.5+26.4.1, and NeoForge 26.4.1.0-beta. The local build, Fabric mixin checks, and [CI build](https://github.com/TnTBass/signport/actions/runs/50676157117) passed. A player smoke test passed on Minecraft 26.4.1. The report did not identify a loader or cover the detailed checks for command permissions, vanilla-client suggestions, and client screens.
+
+- Applied the review of `eb29b2f`. Initial releases attach a source commit and SHA-256 manifest for both runtime jars. Marketplace retries verify it or check embedded metadata for pre-manifest tags. Manual initial publication requires the current tooling at the tag. The changelog updater shares the notes renderer, and the [release guide](docs/release.md) describes the Python 3.11 minimum, `PYTHON`, and notes paths.
+  - Verified with Corretto 25.0.5.1 using `bash ./gradlew build --offline --quiet` without PowerShell on PATH. All 16 source and fixture tests passed, including an explicit `PYTHON` executable. Manifest creation and verification passed for both packaged jars. Actionlint 1.7.12, publisher syntax checks, and mocked PowerShell upload and changelog-update checks passed. Packaged gameplay checks below remain pending.
+
+- Standardized the [release process](docs/release.md). The local build uses Python for publishing checks, the initial publish checks out the exact release tag, and marketplace retries reuse the selected GitHub release jar and notes from that tag.
+  - Verified on Linux with Corretto 25.0.5.1 and Minecraft 26.3. `bash ./gradlew build --quiet` passed without PowerShell on PATH and produced both mod and sources jars. The root suite passed 95 tests and NeoForge passed 13. `checkReleasePublishingSources` passed all nine Python tests for notes, dispatch and tag checkout, artifacts, and retries. The PowerShell publishers parsed and passed mocked metadata checks against tagged notes.
+  - `checkNeoForgeRuntimeStartupLoad` passed metadata, mixin, mod classloader, server startup, and entrypoint markers in the NeoForge 26.3.0.8-beta ModDev harness. Dedicated server startup, vanilla-client fallback, permissions (Fabric LuckPerms and NeoForge native), portal and anchor gameplay, and optional modded-client behavior remain pending on both packaged jars. See the [in-game checklist](docs/validation.md#packaged-release-checks).
+
+- Updated the agent handoff and release guidance for Fabric and NeoForge. The changelog gate now covers both loaders’ production sources and resources, NeoForge build configuration, release scripts, and marketplace notes.
+
 - Updated Gradle, JUnit, the compile-only BlueMap API, and pinned GitHub Actions; grouped weekly Dependabot version updates by ecosystem.
 - Added required Client/Server environment metadata to CurseForge uploads and made CurseForge retries reuse the original GitHub release jars.
 

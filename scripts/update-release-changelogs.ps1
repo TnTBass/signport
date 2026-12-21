@@ -24,47 +24,7 @@ if ([string]::IsNullOrWhiteSpace($CurseForgeProjectId)) {
     $CurseForgeProjectId = $env:CURSEFORGE_PROJECT_ID
 }
 
-function Get-Changelog {
-    param(
-        [string] $Version,
-        [string] $Path
-    )
-
-    if (![string]::IsNullOrWhiteSpace($Path)) {
-        $resolvedPath = Join-Path $root $Path
-        if (Test-Path -LiteralPath $resolvedPath) {
-            $content = ((Get-Content -Raw -LiteralPath $resolvedPath) ?? "").Trim()
-            if (![string]::IsNullOrWhiteSpace($content)) {
-                return $content
-            }
-        }
-    }
-
-    $lines = Get-Content -LiteralPath (Join-Path $root "CHANGELOG.md")
-    $capturing = $false
-    $captured = New-Object System.Collections.Generic.List[string]
-    foreach ($line in $lines) {
-        if ($line -eq "## $Version" -or $line -like "## $Version - *") {
-            $capturing = $true
-            continue
-        }
-
-        if ($capturing -and $line -like "## *") {
-            break
-        }
-
-        if ($capturing) {
-            $captured.Add($line)
-        }
-    }
-
-    $changelog = ($captured -join "`n").Trim()
-    if ([string]::IsNullOrWhiteSpace($changelog)) {
-        throw "Could not find changelog notes for '$Version'."
-    }
-
-    return $changelog
-}
+. (Join-Path $PSScriptRoot "release-notes.ps1")
 
 function Write-JsonFile {
     param(
@@ -76,7 +36,7 @@ function Write-JsonFile {
     $Value | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $Path -Encoding UTF8
 }
 
-$changelog = Get-Changelog -Version $Version -Path $ChangelogPath
+$changelog = Read-ReleaseNotes -Version $Version -Root $root -Override $ChangelogPath
 $updateDir = Join-Path $root "build/changelog-update"
 
 if (![string]::IsNullOrWhiteSpace($ModrinthVersionId)) {

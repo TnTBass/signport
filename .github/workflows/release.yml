@@ -9,6 +9,11 @@ on:
       release_ref:
         description: 'Release tag to publish from, for example v2.3.1+mc26.2'
         required: true
+        type: string
+      approved:
+        description: 'Tyler approved the exact release notes and initial publish'
+        required: true
+        type: boolean
       publish_target:
         description: 'Publisher scope to run'
         required: true
@@ -18,21 +23,71 @@ on:
           - all
           - neoforge
 
-env:
-  RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.release_ref || github.ref_name }}
-  PUBLISH_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_target || 'all' }}
-
 permissions:
   contents: write
 
 jobs:
   release:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.deleted }}
     runs-on: ubuntu-24.04
     steps:
+      - name: validate release tag
+        id: release_tag
+        env:
+          DISPATCH_TAG: ${{ inputs.release_ref }}
+          APPROVED: ${{ inputs.approved }}
+          DISPATCH_TARGET: ${{ inputs.publish_target }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$DISPATCH_TAG"
+            target="$DISPATCH_TARGET"
+            case "$target" in
+              all|neoforge) ;;
+              *) echo "Select all or NeoForge."; exit 1 ;;
+            esac
+            if [[ "$APPROVED" != "true" ]]; then
+              echo "Initial manual publication requires approval."
+              exit 1
+            fi
+          else
+            test "$GITHUB_REF_TYPE" = tag
+            tag="$GITHUB_REF_NAME"
+            target=all
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\+mc[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "Release tags must match v<major>.<minor>.<patch>+mc<mc-version>."
+            exit 1
+          fi
+          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_REF=$tag" >> "$GITHUB_ENV"
+          echo "PUBLISH_TARGET=$target" >> "$GITHUB_ENV"
       - name: checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
+          ref: ${{ steps.release_tag.outputs.ref }}
           fetch-depth: 0
+          persist-credentials: false
+      - name: verify tagged version and preview notes
+        run: |
+          for file in scripts/release-artifacts.py scripts/release-notes.py scripts/release-notes.ps1; do
+            if [[ ! -f "$file" ]]; then
+              echo "::error::$RELEASE_REF is missing $file. Initial publication requires a tag containing the current release tooling. For a published tag, use retry marketplace release. Otherwise prepare a new release commit and tag with the tooling."
+              exit 1
+            fi
+          done
+          version="${RELEASE_REF#v}"
+          test "$(sed -n 's/^mod_version=//p' gradle.properties)" = "$version"
+          "${PYTHON:-python3}" scripts/release-notes.py "$version" --output "$RUNNER_TEMP/signport-release-notes.md"
+          "${PYTHON:-python3}" scripts/release-notes.py "$version" --loader fabric
+          "${PYTHON:-python3}" scripts/release-notes.py "$version" --loader neoforge
+      - name: require a new github release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_REF" >/dev/null 2>&1; then
+            echo "Release already exists. Use the marketplace retry workflow for failed uploads."
+            exit 1
+          fi
       - name: validate gradle wrapper
         uses: gradle/actions/wrapper-validation@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
       - name: setup jdk
@@ -46,84 +101,54 @@ jobs:
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build
-      - name: validate release tag
-        run: |
-          if [[ ! "${RELEASE_REF}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\+mc[0-9]+(\.[0-9]+)*$ ]]; then
-            echo "Release tags must match v<major>.<minor>.<patch>+mc<mc-version>."
-            exit 1
-          fi
-      - name: verify release artifacts
+      - name: verify release artifacts and create manifest
         run: |
           version="${RELEASE_REF#v}"
           test -f "build/libs/signport-fabric-${version}.jar"
           test -f "build/libs/signport-fabric-${version}-sources.jar"
           test -f "neoforge/build/libs/signport-neoforge-${version}.jar"
           test -f "neoforge/build/libs/signport-neoforge-${version}-sources.jar"
-      - name: extract public changelog notes
-        run: |
-          version="${RELEASE_REF#v}"
-          awk -v version="$version" '
-            $0 == "## " version || index($0, "## " version " - ") == 1 {
-              capture = 1
-              next
-            }
-            capture && /^## / {
-              exit
-            }
-            capture {
-              print
-            }
-          ' CHANGELOG.md | sed '/^[[:space:]]*$/d' > release-notes.md
+          "${PYTHON:-python3}" scripts/release-artifacts.py create --version "$version" \
+            --commit "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/signport-release-manifest.json"
       - name: create github release
+        id: github_release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${RELEASE_REF#v}"
-          notes_args=(--generate-notes)
-          if [ -s release-notes.md ]; then
-            notes_args=(--notes-file release-notes.md)
-          fi
-
-          if gh release view "${RELEASE_REF}" >/dev/null 2>&1; then
-            gh release edit "${RELEASE_REF}" \
-              --title "${RELEASE_REF}" \
-              "${notes_args[@]}"
-            gh release upload "${RELEASE_REF}" --clobber \
-              "build/libs/signport-fabric-${version}.jar" \
-              "build/libs/signport-fabric-${version}-sources.jar" \
-              "neoforge/build/libs/signport-neoforge-${version}.jar" \
-              "neoforge/build/libs/signport-neoforge-${version}-sources.jar"
-          else
-            gh release create "${RELEASE_REF}" \
-              "build/libs/signport-fabric-${version}.jar" \
-              "build/libs/signport-fabric-${version}-sources.jar" \
-              "neoforge/build/libs/signport-neoforge-${version}.jar" \
-              "neoforge/build/libs/signport-neoforge-${version}-sources.jar" \
-              --title "${RELEASE_REF}" \
-              "${notes_args[@]}"
-          fi
-      - name: publish modrinth release
+          gh release create "$RELEASE_REF" \
+            "build/libs/signport-fabric-${version}.jar" \
+            "build/libs/signport-fabric-${version}-sources.jar" \
+            "neoforge/build/libs/signport-neoforge-${version}.jar" \
+            "neoforge/build/libs/signport-neoforge-${version}-sources.jar" \
+            "$RUNNER_TEMP/signport-release-manifest.json" \
+            --verify-tag --title "$RELEASE_REF" --notes-file "$RUNNER_TEMP/signport-release-notes.md"
+      - name: publish fabric modrinth release
+        if: ${{ !cancelled() && steps.github_release.outcome == 'success' && env.PUBLISH_TARGET == 'all' }}
         shell: pwsh
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
         run: |
           $version = $env:RELEASE_REF.Substring(1)
-          if ($env:PUBLISH_TARGET -eq "all") {
-            ./scripts/upload-modrinth.ps1 `
-              -Slug "signport" `
-              -Loader "fabric" `
-              -Version $version `
-              -JarPath "build/libs/signport-fabric-$version.jar" `
-              -ChangelogPath "changelogs/$version/fabric.md"
-          }
+          ./scripts/upload-modrinth.ps1 `
+            -Slug "signport" `
+            -Loader "fabric" `
+            -Version $version `
+            -JarPath "build/libs/signport-fabric-$version.jar"
+      - name: publish neoforge modrinth release
+        if: ${{ !cancelled() && steps.github_release.outcome == 'success' }}
+        shell: pwsh
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          $version = $env:RELEASE_REF.Substring(1)
           ./scripts/upload-modrinth.ps1 `
             -Slug "signport" `
             -Loader "neoforge" `
             -Version $version `
-            -JarPath "neoforge/build/libs/signport-neoforge-$version.jar" `
-            -ChangelogPath "changelogs/$version/neoforge.md"
+            -JarPath "neoforge/build/libs/signport-neoforge-$version.jar"
       - name: publish fabric curseforge release
-        if: ${{ env.PUBLISH_TARGET == 'all' }}
+        if: ${{ !cancelled() && steps.github_release.outcome == 'success' && env.PUBLISH_TARGET == 'all' }}
         id: curseforge_fabric
         shell: pwsh
         env:
@@ -135,9 +160,9 @@ jobs:
             -Slug "signport" `
             -Loader "fabric" `
             -Version $version `
-            -JarPath "build/libs/signport-fabric-$version.jar" `
-            -ChangelogPath "changelogs/$version/fabric.md"
+            -JarPath "build/libs/signport-fabric-$version.jar"
       - name: publish neoforge curseforge release
+        if: ${{ !cancelled() && steps.github_release.outcome == 'success' }}
         id: curseforge_neoforge
         shell: pwsh
         env:
@@ -149,9 +174,9 @@ jobs:
             -Slug "signport" `
             -Loader "neoforge" `
             -Version $version `
-            -JarPath "neoforge/build/libs/signport-neoforge-$version.jar" `
-            -ChangelogPath "changelogs/$version/neoforge.md"
+            -JarPath "neoforge/build/libs/signport-neoforge-$version.jar"
       - name: report curseforge file ID
+        if: ${{ !cancelled() && steps.github_release.outcome == 'success' }}
         run: |
           echo "Fabric CurseForge file ID: ${{ steps.curseforge_fabric.outputs.curseforge_file_id }}"
           echo "NeoForge CurseForge file ID: ${{ steps.curseforge_neoforge.outputs.curseforge_file_id }}"

@@ -248,8 +248,8 @@ tasks.register("checkChangelog") {
 			return
 		}
 
-		def releasablePattern = ~/^(src\/main\/|build\.gradle|settings\.gradle|gradle\.properties|gradle\/|\.github\/workflows\/|README\.md$)/
-		def releasableFiles = changedFiles.findAll { it ==~ releasablePattern || it.find(releasablePattern) }
+		def releasablePattern = ~/^(src\/(common|commonClient|fabric|fabricClient|neoforge|neoforgeClient)\/(java|resources)\/|gradle\/|\.github\/workflows\/|scripts\/|changelogs\/)|^(build\.gradle|neoforge\/build\.gradle|settings\.gradle|gradle\.properties|README\.md)$/
+		def releasableFiles = changedFiles.findAll { it.find(releasablePattern) }
 
 		if (releasableFiles.isEmpty()) {
 			logger.lifecycle("No releasable changes found; changelog gate skipped.")
@@ -365,7 +365,8 @@ tasks.register("checkSourceHygiene") {
 		if (!releaseWorkflow.contains('^v[0-9]+\\.[0-9]+\\.[0-9]+\\+mc[0-9]+(\\.[0-9]+)*$')) {
 			throw new GradleException("Release workflow must validate release tags before publishing.")
 		}
-		if (!releaseWorkflow.contains("publish modrinth release")
+		if (!releaseWorkflow.contains("publish fabric modrinth release")
+				|| !releaseWorkflow.contains("publish neoforge modrinth release")
 				|| !releaseWorkflow.contains("MODRINTH_TOKEN")
 				|| !releaseWorkflow.contains("./scripts/upload-modrinth.ps1")) {
 			throw new GradleException("Release workflow must publish each release build to Modrinth after creating the GitHub Release.")
@@ -715,14 +716,17 @@ tasks.register("checkReleasePublishingSources") {
 	description = "Checks release publishing scripts and workflows for marketplace upload safeguards."
 
 	doLast {
+		def defaultPython = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows") ? "python" : "python3"
+		def python = providers.environmentVariable("PYTHON").getOrElse("").trim() ?: defaultPython
 		def result = providers.exec {
-			if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows")) {
-				commandLine("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/test-release-publishing-sources.ps1")
-			} else {
-				commandLine("pwsh", "-NoProfile", "-File", "scripts/test-release-publishing-sources.ps1")
-			}
+			commandLine(python, "-B", "scripts/test-release-publishing-sources.py")
+			ignoreExitValue = true
 		}
-		result.result.get().assertNormalExitValue()
+		def output = result.standardOutput.asText.get().trim()
+		if (result.result.get().exitValue != 0) {
+			throw new GradleException("Release publishing source checks failed.\n${output}\n${result.standardError.asText.get().trim()}")
+		}
+		logger.lifecycle(output)
 	}
 }
 
