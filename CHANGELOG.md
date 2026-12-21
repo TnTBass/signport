@@ -8,7 +8,7 @@ This project uses SemVer-style mod versions. Release entries should include the 
 
 ## 2.3.3+mc26.4.1
 
-- Ported SignPort to Minecraft 26.4.1 on Fabric and NeoForge, including commands, the anchor browser, settings, and sign editor tools. Loader metadata uses minimum versions with open upper ranges.
+- Updated compatibility to Minecraft 26.4.1 for Fabric and NeoForge.
 
 ## 2.3.2+mc26.3 - 2026-09-21
 
